@@ -1,0 +1,6 @@
+{
+  "id": "hello-plugin",
+  "name": "Hello plugin",
+  "description": "Replaces TODO markers in the current editor document.",
+  "code": "return input.replace(/TODO/g, 'DONE');"
+}

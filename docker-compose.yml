@@ -1,0 +1,14 @@
+services:
+  codyx:
+    build: .
+    ports:
+      - "8787:8787"
+    environment:
+      CODYX_AI_KEY: ${CODYX_AI_KEY:-}
+      CODYX_AI_BASE: ${CODYX_AI_BASE:-https://api.openai.com/v1}
+      CODYX_AI_MODEL: ${CODYX_AI_MODEL:-gpt-4o-mini}
+    volumes:
+      - codyx-workspace:/workspace
+
+volumes:
+  codyx-workspace:
