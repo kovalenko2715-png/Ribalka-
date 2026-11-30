@@ -19,7 +19,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { WebView } from 'react-native-webview';
 import CodyxTerminal from './modules/my-module';
 
-type Tab = 'files' | 'editor' | 'preview' | 'ai' | 'source' | 'terminal' | 'plugins' | 'settings';
+type Tab = 'files' | 'editor' | 'preview' | 'ai' | 'source' | 'terminal' | 'plugins' | 'settings' | 'more';
 type Repo = { id: number; name: string; full_name: string; private: boolean; default_branch: string };
 type Plugin = { id: string; name: string; description: string; code: string; enabled: boolean };
 type GitFile = { name: string; path: string; type: string; sha?: string };
@@ -96,8 +96,10 @@ export default function App() {
 
   useEffect(() => {
     (async () => {
-      setGithubToken((await SecureStore.getItemAsync('githubToken')) ?? '');
+      const savedGithubToken = (await SecureStore.getItemAsync('githubToken')) ?? '';
+      setGithubToken(savedGithubToken);
       setGithubUsername((await AsyncStorage.getItem('githubUsername')) ?? '');
+      if (savedGithubToken) loadRepos(savedGithubToken);
       setAiKey((await SecureStore.getItemAsync('aiKey')) ?? '');
       setAiBase((await AsyncStorage.getItem('aiBase')) ?? 'https://api.openai.com/v1');
       setAiModel((await AsyncStorage.getItem('aiModel')) ?? 'gpt-4o-mini');
@@ -824,9 +826,12 @@ export default function App() {
   function TabButton({ id, label }: { id: Tab; label: string }) {
     const icons: Record<Tab, string> = {
       files: '▤', editor: '</>', preview: '◉', ai: '✦',
-      source: '⑂', terminal: '>_', plugins: '▧', settings: '⚙',
+      source: '⑂', terminal: '>_', plugins: '▧', settings: '⚙', more: '•••',
     };
-    return <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={() => { if (id === 'files') loadRepos(); setTab(id); }} style={[styles.tab, tab === id && styles.activeTab]}>
+    return <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={() => {
+      if (id === 'files' && githubToken) loadRepos();
+      setTab(id);
+    }} style={[styles.tab, tab === id && styles.activeTab]}>
       <Text style={[styles.tabIcon, tab === id && styles.activeTabText]}>{icons[id]}</Text>
       <Text style={[styles.tabText, tab === id && styles.activeTabText]}>{label}</Text>
     </Pressable>;
@@ -836,14 +841,13 @@ export default function App() {
     <SafeAreaView style={styles.safe}>
       <StatusBar style="light" />
       <View style={styles.header}>
-        <Pressable style={styles.headerMenu} onPress={() => { loadRepos(); setTab('files'); }}><Text style={styles.headerMenuText}>☰</Text></Pressable>
+        <Pressable style={styles.headerMenu} accessibilityRole="button" accessibilityLabel="Open files" onPress={() => setTab('files')}><Text style={styles.headerMenuText}>☰</Text></Pressable>
         <View style={styles.headerTitle}>
           <Text style={styles.logo}>CODY<Text style={styles.logoAccent}>X</Text></Text>
-          <Text numberOfLines={1} style={styles.workspaceName}>{selectedRepo?.name ?? 'Mobile Workspace'}</Text>
+          <Text numberOfLines={1} style={styles.workspaceName}>{selectedRepo?.name ?? (githubUsername ? `@${githubUsername}` : 'On this device')}</Text>
         </View>
-        <Pressable style={styles.headerAction} onPress={() => setTab('ai')}><Text style={styles.headerActionText}>✦</Text></Pressable>
-        <Pressable style={styles.headerAction} onPress={() => setTab('preview')}><Text style={styles.headerActionText}>▷</Text></Pressable>
-        <Pressable style={styles.headerAction} onPress={() => setTab('settings')}><Text style={styles.headerActionText}>⋯</Text></Pressable>
+        <Pressable style={styles.headerAction} accessibilityRole="button" accessibilityLabel="Preview" onPress={() => setTab('preview')}><Text style={styles.headerActionText}>▶</Text></Pressable>
+        <Pressable style={styles.headerAction} accessibilityRole="button" accessibilityLabel="More tools" onPress={() => setTab('more')}><Text style={styles.headerActionText}>•••</Text></Pressable>
       </View>
       <View style={styles.body}>
         {tab === 'editor' && <>
@@ -957,6 +961,25 @@ export default function App() {
           <Pressable style={styles.secondary} onPress={importPlugin}><Text style={styles.secondaryText}>Import plugin JSON</Text></Pressable>
           <WebView ref={pluginWebView} source={{ html: '<html><body></body></html>' }} onMessage={onWebMessage} style={styles.hidden} />
         </ScrollView>}
+        {tab === 'more' && <ScrollView style={styles.page} contentContainerStyle={styles.morePage}>
+          <Text style={styles.title}>Tools & settings</Text>
+          <Text style={styles.muted}>Editor, files, terminal and Git are in the bottom bar.</Text>
+          {([
+            ['preview', '▶', 'Preview', 'Run the current HTML page'],
+            ['ai', '✦', 'AI assistant', aiKey || backendToken ? 'Ask for help with your code' : 'Optional — configure when ready'],
+            ['plugins', '▧', 'Plugins', 'Manage editor add-ons'],
+            ['settings', '⚙', 'Account & settings', githubUsername ? `GitHub connected as @${githubUsername}` : 'Connect your GitHub account'],
+          ] as const).map(([destination, icon, title, description]) => (
+            <Pressable key={destination} style={styles.toolRow} onPress={() => setTab(destination)}>
+              <Text style={styles.toolIcon}>{icon}</Text>
+              <View style={styles.toolCopy}>
+                <Text style={styles.toolTitle}>{title}</Text>
+                <Text style={styles.toolDescription}>{description}</Text>
+              </View>
+              <Text style={styles.toolArrow}>›</Text>
+            </Pressable>
+          ))}
+        </ScrollView>}
         {tab === 'settings' && <ScrollView style={styles.page}>
           <Text style={styles.title}>Account & settings</Text>
           <View style={styles.card}>
@@ -1016,7 +1039,7 @@ export default function App() {
         <Text style={styles.statusText}>UTF-8</Text>
       </View>
       <View style={styles.tabs}>
-        <TabButton id="files" label="Files" /><TabButton id="editor" label="Code" /><TabButton id="preview" label="Preview" /><TabButton id="ai" label="AI" /><TabButton id="source" label="Git" /><TabButton id="terminal" label="Shell" /><TabButton id="plugins" label="Plugins" /><TabButton id="settings" label="Settings" />
+        <TabButton id="files" label="Files" /><TabButton id="editor" label="Code" /><TabButton id="terminal" label="Terminal" /><TabButton id="source" label="Git" /><TabButton id="more" label="More" />
       </View>
     </SafeAreaView>
   );
@@ -1024,19 +1047,20 @@ export default function App() {
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: '#1e1e1e' },
-  header: { height: 50, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 8, backgroundColor: '#181818', borderBottomWidth: 1, borderBottomColor: '#2b2b2b' },
-  headerMenu: { width: 38, height: 42, alignItems: 'center', justifyContent: 'center' },
-  headerMenuText: { color: '#cccccc', fontSize: 21 },
+  header: { height: 56, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 10, backgroundColor: '#181818', borderBottomWidth: 1, borderBottomColor: '#2b2b2b' },
+  headerMenu: { width: 44, height: 48, alignItems: 'center', justifyContent: 'center' },
+  headerMenuText: { color: '#cccccc', fontSize: 20 },
   headerTitle: { flex: 1, paddingLeft: 4 },
   logo: { color: '#e5e5e5', fontSize: 13, fontWeight: '800', letterSpacing: 1 },
   logoAccent: { color: '#007acc' },
   workspaceName: { color: '#858585', fontSize: 11, marginTop: 1 },
-  headerAction: { width: 34, height: 40, alignItems: 'center', justifyContent: 'center' },
+  headerAction: { width: 44, height: 48, alignItems: 'center', justifyContent: 'center' },
   headerActionText: { color: '#cccccc', fontSize: 18 },
   body: { flex: 1 },
   fill: { flex: 1, backgroundColor: '#1e1e1e' },
   hidden: { height: 1, width: 1, opacity: 0 },
   page: { flex: 1, backgroundColor: '#1e1e1e' },
+  morePage: { padding: 14 },
   title: { color: '#cccccc', fontSize: 16, fontWeight: '600', marginBottom: 12, marginTop: 8 },
   card: { padding: 12, backgroundColor: '#252526', borderBottomWidth: 1, borderColor: '#333333', marginBottom: 1 },
   cardTitle: { color: '#cccccc', fontSize: 14, fontWeight: '600' },
@@ -1071,12 +1095,18 @@ const styles = StyleSheet.create({
   terminalInputRow: { height: 46, flexDirection: 'row', alignItems: 'center', borderTopWidth: 1, borderTopColor: '#333333' },
   promptSymbol: { width: 20, color: '#4ec9b0', fontFamily: 'monospace', fontSize: 16, fontWeight: '800' },
   terminalInput: { flex: 1, color: '#cccccc', fontFamily: 'monospace', fontSize: 13 },
-  tabs: { height: 58, flexDirection: 'row', borderTopWidth: 1, borderTopColor: '#333333', backgroundColor: '#252526', paddingHorizontal: 2 },
-  tab: { flex: 1, minWidth: 38, alignItems: 'center', justifyContent: 'center', marginHorizontal: 1, borderTopWidth: 2, borderTopColor: 'transparent' },
-  activeTab: { borderTopColor: '#007acc', backgroundColor: '#2d2d2d' },
-  tabIcon: { color: '#858585', fontSize: 15, fontWeight: '600' },
-  tabText: { color: '#858585', fontSize: 8, marginTop: 2 },
+  tabs: { height: 64, flexDirection: 'row', borderTopWidth: 1, borderTopColor: '#333333', backgroundColor: '#181818', paddingHorizontal: 8 },
+  tab: { flex: 1, minWidth: 48, alignItems: 'center', justifyContent: 'center', marginHorizontal: 3, borderTopWidth: 2, borderTopColor: 'transparent' },
+  activeTab: { borderTopColor: '#007acc', backgroundColor: '#252526' },
+  tabIcon: { color: '#858585', fontSize: 18, fontWeight: '600' },
+  tabText: { color: '#858585', fontSize: 10, marginTop: 3 },
   activeTabText: { color: '#ffffff' },
+  toolRow: { minHeight: 68, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 14, marginTop: 8, backgroundColor: '#252526', borderWidth: 1, borderColor: '#333333' },
+  toolIcon: { width: 42, color: '#75beff', fontSize: 21, textAlign: 'center' },
+  toolCopy: { flex: 1, paddingVertical: 10, paddingHorizontal: 8 },
+  toolTitle: { color: '#e5e5e5', fontSize: 14, fontWeight: '600' },
+  toolDescription: { color: '#858585', fontSize: 11, marginTop: 3 },
+  toolArrow: { color: '#858585', fontSize: 23, paddingHorizontal: 8 },
   editorTabs: { height: 40, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: '#252526', borderBottomWidth: 1, borderBottomColor: '#1e1e1e' },
   editorFileTab: { height: 40, minWidth: 140, maxWidth: '80%', flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, backgroundColor: '#1e1e1e', borderTopWidth: 1, borderTopColor: '#007acc' },
   fileTypeIcon: { color: '#e5c07b', fontSize: 13, marginRight: 8 },
