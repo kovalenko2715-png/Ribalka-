@@ -5,7 +5,7 @@ A native Android workspace for mobile coding with:
 - Monaco code editing in a React Native/WebView shell
 - Recursive GitHub repository file browser
 - Branch selection and GitHub commits
-- Local command console
+- On-device Android shell (limited; no Node.js, npm, or Git)
 - OpenAI-compatible AI assistant
 - Apply AI-generated code blocks directly in the editor
 - HTML preview
@@ -17,6 +17,20 @@ A native Android workspace for mobile coding with:
 - Branch creation and branch merge through GitHub API
 - Commit history and direct GitHub commits
 - Plugin JSON import
+
+## On-device terminal
+
+The Android app includes a local shell running in its private workspace. It
+does not need a computer, Termux, or the CodyX server. The first implementation
+uses Android's `/system/bin/sh` and the commands provided by the phone's
+`toybox`; it is not yet a full Linux distribution, and Node.js, npm, Git, PTY
+sessions, and interactive full-screen programs are not bundled.
+
+The Android-native bridge is in `modules/my-module`. Its workspace is private
+to CodyX and isolated from other apps. Files saved from the editor are
+available to the local shell. Commands run as the CodyX Android app, with the
+same permissions as the app; the workspace is the starting directory, not a
+separate Linux security sandbox.
 
 ## CodyX backend
 
@@ -57,8 +71,8 @@ Docker:
 CODYX_ACCESS_TOKEN="$(openssl rand -hex 24)" CODYX_AI_KEY="..." docker compose up --build
 ```
 
-Set the CodyX backend URL in the app's Settings tab. The built-in terminal
-uses the backend URL; if it is unavailable, the app reports a backend error.
+The backend is optional and is only needed for remote workspaces, the server
+AI proxy, and collaboration. The local Android shell does not use it.
 
 ## Run locally
 

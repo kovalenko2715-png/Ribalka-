@@ -16,6 +16,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { WebView } from 'react-native-webview';
+import CodyxTerminal from './modules/my-module';
 
 type Tab = 'files' | 'editor' | 'preview' | 'ai' | 'source' | 'terminal' | 'plugins' | 'settings';
 type Repo = { id: number; name: string; full_name: string; private: boolean; default_branch: string };
@@ -35,12 +36,20 @@ const DEFAULT_PLUGINS: Plugin[] = [
   { id: 'to-upper', name: 'Uppercase', description: 'Convert text to uppercase', enabled: true, code: `return input.toUpperCase();` },
 ];
 
+function getErrorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
 export default function App() {
   const [tab, setTab] = useState<Tab>('editor');
   const [code, setCode] = useState(SAMPLE_HTML);
   const [repos, setRepos] = useState<Repo[]>([]);
   const [selectedRepo, setSelectedRepo] = useState<Repo | null>(null);
   const [files, setFiles] = useState<GitFile[]>([]);
+  const [localFiles, setLocalFiles] = useState<GitFile[]>([]);
+  const [localWorkspacePath, setLocalWorkspacePath] = useState('');
+  const [terminalCwd, setTerminalCwd] = useState('');
+  const [fileSource, setFileSource] = useState<'local' | 'github' | 'server'>('local');
   const [workspaceName, setWorkspaceName] = useState('');
   const [workspaceMode, setWorkspaceMode] = useState(false);
   const [fileSearch, setFileSearch] = useState('');
@@ -51,7 +60,7 @@ export default function App() {
   const [newBranchName, setNewBranchName] = useState('');
   const [mergeBranchName, setMergeBranchName] = useState('');
   const [gitLog, setGitLog] = useState<{ sha: string; message: string; author: string }[]>([]);
-  const [terminalHistory, setTerminalHistory] = useState<string[]>(['CodyX shell ready', 'Try: help']);
+  const [terminalHistory, setTerminalHistory] = useState<string[]>(['CodyX local shell', 'Type help for available commands.']);
   const [terminalInput, setTerminalInput] = useState('');
   const [githubToken, setGithubToken] = useState('');
   const [aiKey, setAiKey] = useState('');
@@ -59,6 +68,7 @@ export default function App() {
   const [aiModel, setAiModel] = useState('gpt-4o-mini');
   const [backendUrl, setBackendUrl] = useState('http://localhost:8787');
   const [backendToken, setBackendToken] = useState('');
+  const [showAdvancedServer, setShowAdvancedServer] = useState(false);
   const [collaborationRoom, setCollaborationRoom] = useState('codyx-room');
   const [prompt, setPrompt] = useState('');
   const [aiAnswer, setAiAnswer] = useState('');
@@ -92,6 +102,20 @@ export default function App() {
       const storedPlugins = await AsyncStorage.getItem('plugins');
       if (storedPlugins) setPlugins(JSON.parse(storedPlugins));
     })();
+  }, []);
+
+  useEffect(() => {
+    CodyxTerminal.getWorkspaceDirectory().then(async directory => {
+      setLocalWorkspacePath(directory);
+      setTerminalCwd(directory);
+      const currentFiles = await CodyxTerminal.listFiles();
+      if (!currentFiles.some(file => file.path === 'index.html')) {
+        await CodyxTerminal.writeFile('index.html', SAMPLE_HTML);
+      }
+      setLocalFiles(await CodyxTerminal.listFiles());
+    }).catch(error => {
+      setTerminalHistory(history => [...history, `Local terminal unavailable: ${getErrorMessage(error)}`]);
+    });
   }, []);
 
   useEffect(() => {
@@ -222,6 +246,7 @@ export default function App() {
     setSelectedRepo(repo);
     setSelectedBranch(repo.default_branch);
     setWorkspaceMode(false);
+    setFileSource('github');
     setWorkspaceName('');
     setSelectedFile(null);
     await AsyncStorage.multiRemove(['workspaceName', 'workspaceRepo']);
@@ -260,6 +285,7 @@ export default function App() {
       });
       setWorkspaceName(result.name);
       setWorkspaceMode(true);
+      setFileSource('server');
       await AsyncStorage.setItem('workspaceName', result.name);
       await AsyncStorage.setItem('workspaceRepo', JSON.stringify(repo));
       setSelectedBranch(result.branch || repo.default_branch);
@@ -329,6 +355,7 @@ export default function App() {
       try {
         const result = await backendRequest<{ content: string }>(`/api/workspaces/${encodeURIComponent(workspaceName)}/file?path=${encodeURIComponent(file.path)}`);
         setSelectedFile(file);
+        setFileSource('server');
         setCode(result.content);
         setTab('editor');
       } catch (error: any) {
@@ -341,8 +368,21 @@ export default function App() {
     });
     if (!response.ok) return Alert.alert('Cannot open file', `GitHub error ${response.status}`);
     setSelectedFile(file);
+    setFileSource('github');
     setCode(await response.text());
     setTab('editor');
+  }
+
+  async function openLocalFile(file: GitFile) {
+    try {
+      const content = await CodyxTerminal.readFile(file.path);
+      setSelectedFile(file);
+      setFileSource('local');
+      setCode(content);
+      setTab('editor');
+    } catch (error) {
+      Alert.alert('Open local file', getErrorMessage(error));
+    }
   }
 
   async function commitToGitHub() {
@@ -391,16 +431,18 @@ export default function App() {
   }
 
   async function saveWorkspaceFile() {
-    if (!workspaceMode || !workspaceName || !selectedFile) {
-      Alert.alert('Save file', 'Clone a repository to the CodyX workspace and open a file first.');
-      return;
-    }
     try {
-      await backendRequest(`/api/workspaces/${encodeURIComponent(workspaceName)}/file`, {
-        method: 'PUT',
-        body: JSON.stringify({ path: selectedFile.path, content: code }),
-      });
-      Alert.alert('Saved', selectedFile.path);
+      const path = selectedFile?.path ?? 'index.html';
+      if (workspaceMode && workspaceName && fileSource === 'server') {
+        await backendRequest(`/api/workspaces/${encodeURIComponent(workspaceName)}/file`, {
+          method: 'PUT',
+          body: JSON.stringify({ path, content: code }),
+        });
+      } else {
+        await CodyxTerminal.writeFile(path, code);
+        setLocalFiles(await CodyxTerminal.listFiles());
+      }
+      Alert.alert(fileSource === 'server' ? 'Saved to workspace' : 'Saved on device', path);
     } catch (error: any) {
       Alert.alert('Save failed', error.message);
     }
@@ -613,72 +655,55 @@ export default function App() {
   async function runTerminalCommand() {
     const command = terminalInput.trim();
     if (!command) return;
-    if (!['clear', 'help'].includes(command.split(/\s+/)[0])) {
-      try {
-        const response = await fetch(`${backendUrl.replace(/\/$/, '')}/api/terminal`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${backendToken}` },
-          body: JSON.stringify({ command, repo: workspaceName || undefined }),
-        });
-        const data = await response.json();
-        if (!response.ok) throw new Error(data.error || `Terminal error ${response.status}`);
-        setTerminalHistory(history => [...history, `$ ${command}`, (data.stdout || data.stderr || '').trim() || `(exit ${data.code})`]);
-        setTerminalInput('');
-        return;
-      } catch (error: any) {
-        setTerminalHistory(history => [...history, `$ ${command}`, `Backend unavailable: ${error.message}`]);
-        setTerminalInput('');
-        return;
-      }
+    if (command === 'clear') {
+      setTerminalHistory([]);
+      setTerminalInput('');
+      return;
     }
-    const [name, ...args] = command.split(/\s+/);
-    let output: string;
-    switch (name) {
-      case 'help':
-        output = 'Commands: help, clear, pwd, ls, cat <file>, echo <text>, git status, git branch, git log, git pull, git merge <branch>';
-        break;
-      case 'clear':
-        setTerminalHistory([]);
-        setTerminalInput('');
-        return;
-      case 'pwd':
-        output = selectedRepo ? `/workspace/${selectedRepo.name}` : '/workspace';
-        break;
-      case 'ls':
-        output = files.length ? files.map(file => file.path).join('\n') : 'No repository loaded';
-        break;
-      case 'cat':
-        output = args[0] ? (selectedFile?.path === args.join(' ') ? code : `Open ${args.join(' ')} from Files`) : 'Usage: cat <file>';
-        break;
-      case 'echo':
-        output = args.join(' ');
-        break;
-      case 'git':
-        if (args[0] === 'status') output = selectedFile ? `On branch ${selectedBranch}\nModified: ${selectedFile.path}` : `On branch ${selectedBranch || 'unknown'}`;
-        else if (args[0] === 'branch') output = branches.map(branch => `${branch.name === selectedBranch ? '*' : ' '} ${branch.name}`).join('\n') || selectedBranch;
-        else if (args[0] === 'log') output = gitLog.length ? gitLog.map(commit => `${commit.sha} ${commit.message}`).join('\n') : 'Use Git history refresh in Source Control.';
-        else if (args[0] === 'pull') {
-          if (!selectedRepo) output = 'No repository selected';
-          else {
-            switchBranch(selectedBranch);
-            output = `Pulled latest file tree for ${selectedRepo.full_name}:${selectedBranch}`;
-          }
-        } else if (args[0] === 'merge') {
-          if (!selectedRepo || !args[1]) output = 'Usage: git merge <branch>';
-          else {
-            const branchName = args.slice(1).join(' ').trim();
-            setMergeBranchName(branchName);
-            mergeBranch(branchName);
-            output = `Started merge of ${branchName}`;
-          }
-        }
-        else output = 'Usage: git status | git branch | git log';
-        break;
-      default:
-        output = `${name}: command not found. Native process execution requires a workspace service.`;
-    }
-    setTerminalHistory(history => [...history, `$ ${command}`, output]);
+
     setTerminalInput('');
+    setTerminalHistory(history => [...history, `$ ${command}`]);
+
+    if (command === 'help') {
+      setTerminalHistory(history => [...history, 'Android shell opened in the CodyX workspace.', 'Common commands: ls, pwd, cat, mkdir, cp, mv, rm, grep, find, toybox (availability varies by Android version).', 'Node.js, npm and Git are not bundled. Interactive full-screen programs are not supported.']);
+      return;
+    }
+    if (command === 'pwd') {
+      setTerminalHistory(history => [...history, terminalCwd || localWorkspacePath || 'Starting local workspace…']);
+      return;
+    }
+
+    const cdMatch = command.match(/^cd(?:\s+(.*))?$/);
+    if (cdMatch) {
+      try {
+        const requested = (cdMatch[1] || localWorkspacePath).replace(/^["']|["']$/g, '');
+        const combined = requested.startsWith('/') ? requested : `${terminalCwd}/${requested}`;
+        const parts: string[] = [];
+        combined.split('/').forEach(part => {
+          if (!part || part === '.') return;
+          if (part === '..') parts.pop();
+          else parts.push(part);
+        });
+        const target = `/${parts.join('/')}`;
+        if (target !== localWorkspacePath && !target.startsWith(`${localWorkspacePath}/`)) throw new Error('You can only access the CodyX workspace.');
+        const result = await CodyxTerminal.runCommand(`test -d '${target.replace(/'/g, "'\\''")}'`, terminalCwd || localWorkspacePath);
+        if (result.exitCode !== 0) throw new Error('Directory not found.');
+        setTerminalCwd(target);
+        setTerminalHistory(history => [...history, target]);
+      } catch (error) {
+        setTerminalHistory(history => [...history, getErrorMessage(error)]);
+      }
+      return;
+    }
+
+    try {
+      const result = await CodyxTerminal.runCommand(command, terminalCwd || localWorkspacePath);
+      const output = result.output.trimEnd();
+      const status = result.timedOut ? 'command timed out' : result.exitCode !== 0 ? `exit ${result.exitCode}` : '';
+      setTerminalHistory(history => [...history, output, ...(status ? [status] : [])].filter(Boolean));
+    } catch (error) {
+      setTerminalHistory(history => [...history, getErrorMessage(error)]);
+    }
   }
 
   function onWebMessage(event: any) {
@@ -729,6 +754,10 @@ export default function App() {
           <View style={styles.explorerHeading}><Text style={styles.explorerTitle}>EXPLORER</Text><Text style={styles.explorerActions}>···</Text></View>
           <View style={styles.sectionHeading}><Text style={styles.sectionChevron}>⌄</Text><Text style={styles.sectionHeadingText}>OPEN EDITORS</Text></View>
           <Pressable style={styles.openEditorRow} onPress={() => setTab('editor')}><Text style={styles.fileTypeIcon}>◇</Text><Text style={styles.fileName}>{selectedFile?.name ?? 'index.html'}</Text></Pressable>
+          <View style={styles.sectionHeading}><Text style={styles.sectionChevron}>⌄</Text><Text style={styles.sectionHeadingText}>ON THIS DEVICE</Text></View>
+          {localFiles.filter(file => file.path.toLowerCase().includes(fileSearch.toLowerCase())).map(file => <Pressable key={`local-${file.path}`} style={styles.fileRow} onPress={() => openLocalFile(file)}>
+            <Text style={styles.fileTypeIcon}>◇</Text><Text numberOfLines={1} style={styles.fileName}>{file.path}</Text>
+          </Pressable>)}
           <View style={styles.sectionHeading}><Text style={styles.sectionChevron}>⌄</Text><Text style={styles.sectionHeadingText}>{(workspaceName || selectedRepo?.name || 'NO FOLDER OPENED').toUpperCase()}</Text><Pressable onPress={loadRepos}><Text style={styles.explorerActions}>↻</Text></Pressable></View>
           <TextInput style={styles.fileSearch} value={fileSearch} onChangeText={setFileSearch} placeholder="Filter files" placeholderTextColor="#858585" autoCapitalize="none" autoCorrect={false} />
           {!selectedRepo && <Text style={styles.emptyExplorer}>Open a GitHub repository to see files.</Text>}
@@ -736,7 +765,7 @@ export default function App() {
             <Text style={styles.repoIcon}>◉</Text><Text numberOfLines={1} style={styles.fileName}>{repo.full_name}</Text>
           </Pressable>)}
           {selectedRepo && !workspaceMode && <Pressable style={styles.cloneButton} onPress={() => cloneRepoToWorkspace(selectedRepo)}>
-            <Text style={styles.cloneButtonText}>＋  Clone {selectedRepo.name} to CodyX workspace</Text>
+            <Text style={styles.cloneButtonText}>＋  Clone to server (requires setup)</Text>
           </Pressable>}
           {selectedRepo && <>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.branchStrip}>
@@ -763,7 +792,7 @@ export default function App() {
         </ScrollView>}
         {tab === 'source' && <ScrollView style={styles.page}>
           <Text style={styles.title}>Source Control</Text>
-          {selectedRepo && selectedFile ? <>
+          {selectedRepo && selectedFile && fileSource !== 'local' ? <>
             <View style={styles.card}><Text style={styles.cardTitle}>{selectedFile.path}</Text><Text style={styles.muted}>{selectedRepo.full_name} · {selectedBranch}{workspaceMode ? ' · local workspace' : ' · GitHub API'}</Text></View>
             {workspaceMode && <View style={styles.actionRow}>
               <Pressable style={[styles.secondary, styles.gitAction]} onPress={() => runWorkspaceGit('pull')}><Text style={styles.secondaryText}>↓ Pull</Text></Pressable>
@@ -780,15 +809,19 @@ export default function App() {
             <Pressable style={styles.secondary} onPress={() => mergeBranch()}><Text style={styles.secondaryText}>Merge branch</Text></Pressable>
             <Pressable style={styles.primary} onPress={loadGitLog}><Text style={styles.primaryText}>Refresh commit history</Text></Pressable>
             {gitLog.map(commit => <View key={commit.sha} style={styles.row}><Text style={styles.rowText}>{commit.sha}  {commit.message}</Text><Text style={styles.muted}>{commit.author}</Text></View>)}
-          </> : <View style={styles.answer}><Text style={styles.answerText}>{workspaceMode ? 'Open a workspace file from Explorer to enable source control.' : 'Open a repository file or clone a repository to the CodyX workspace.'}</Text></View>}
+          </> : <View style={styles.answer}><Text style={styles.answerText}>{fileSource === 'local' ? 'This file is stored only on this device. Git is not included in the local Android shell yet.' : workspaceMode ? 'Open a workspace file from Explorer to enable source control.' : 'Open a repository file or clone a repository to enable Source Control.'}</Text></View>}
         </ScrollView>}
         {tab === 'terminal' && <View style={styles.terminalPage}>
+          <View style={styles.terminalHeader}>
+            <Text style={styles.terminalHeaderTitle}>TERMINAL</Text>
+            <Text numberOfLines={1} style={styles.terminalHeaderPath}>{terminalCwd ? `› ${terminalCwd}` : 'Starting on-device shell…'}</Text>
+          </View>
           <ScrollView style={styles.terminalOutput}>
             {terminalHistory.map((line, index) => <Text key={`${index}-${line}`} style={[styles.terminalLine, line.startsWith('$') && styles.terminalCommand]}>{line}</Text>)}
           </ScrollView>
           <View style={styles.terminalInputRow}>
             <Text style={styles.promptSymbol}>$</Text>
-            <TextInput style={styles.terminalInput} value={terminalInput} onChangeText={setTerminalInput} onSubmitEditing={runTerminalCommand} autoCapitalize="none" autoCorrect={false} placeholder="Enter command" placeholderTextColor="#68758a" />
+            <TextInput style={styles.terminalInput} value={terminalInput} onChangeText={setTerminalInput} onSubmitEditing={runTerminalCommand} autoCapitalize="none" autoCorrect={false} placeholder="Run local Android shell command" placeholderTextColor="#68758a" />
           </View>
         </View>}
         {tab === 'plugins' && <ScrollView style={styles.page}>
@@ -811,9 +844,12 @@ export default function App() {
           <Text style={styles.label}>OpenAI-compatible API key</Text><TextInput style={styles.input} value={aiKey} onChangeText={setAiKey} secureTextEntry placeholder="sk-..." placeholderTextColor="#69758c" />
           <Text style={styles.label}>Base URL</Text><TextInput style={styles.input} value={aiBase} onChangeText={setAiBase} autoCapitalize="none" />
           <Text style={styles.label}>Model</Text><TextInput style={styles.input} value={aiModel} onChangeText={setAiModel} autoCapitalize="none" />
-          <Text style={styles.label}>CodyX backend URL</Text><TextInput style={styles.input} value={backendUrl} onChangeText={setBackendUrl} autoCapitalize="none" autoCorrect={false} placeholder="http://192.168.1.20:8787" placeholderTextColor="#69758c" />
-          <Text style={styles.label}>CodyX backend access token</Text><TextInput style={styles.input} value={backendToken} onChangeText={setBackendToken} secureTextEntry autoCapitalize="none" placeholder="Copy from server startup log" placeholderTextColor="#69758c" />
-          <Text style={styles.label}>Collaboration room</Text><TextInput style={styles.input} value={collaborationRoom} onChangeText={setCollaborationRoom} autoCapitalize="none" autoCorrect={false} />
+          <Pressable style={styles.secondary} onPress={() => setShowAdvancedServer(value => !value)}><Text style={styles.secondaryText}>{showAdvancedServer ? 'Hide' : 'Advanced'} remote server settings (optional)</Text></Pressable>
+          {showAdvancedServer && <>
+            <Text style={styles.label}>Backend address</Text><TextInput style={styles.input} value={backendUrl} onChangeText={setBackendUrl} autoCapitalize="none" autoCorrect={false} placeholder="http://192.168.1.20:8787" placeholderTextColor="#69758c" />
+            <Text style={styles.label}>Backend password</Text><TextInput style={styles.input} value={backendToken} onChangeText={setBackendToken} secureTextEntry autoCapitalize="none" placeholder="Optional" placeholderTextColor="#69758c" />
+            <Text style={styles.label}>Collaboration room</Text><TextInput style={styles.input} value={collaborationRoom} onChangeText={setCollaborationRoom} autoCapitalize="none" autoCorrect={false} />
+          </>}
           <Pressable style={styles.primary} onPress={saveSecrets}><Text style={styles.primaryText}>Save settings</Text></Pressable>
           <View style={styles.actionRow}><Pressable style={styles.secondary} onPress={importFile}><Text style={styles.secondaryText}>Import file</Text></Pressable><Pressable style={styles.secondary} onPress={saveFile}><Text style={styles.secondaryText}>Export file</Text></Pressable></View>
         </ScrollView>}
@@ -872,6 +908,9 @@ const styles = StyleSheet.create({
   branchText: { color: '#cccccc', fontSize: 11 },
   activeBranchText: { color: '#ffffff', fontWeight: '800' },
   terminalPage: { flex: 1, backgroundColor: '#1e1e1e', padding: 10 },
+  terminalHeader: { minHeight: 34, justifyContent: 'center', borderBottomWidth: 1, borderBottomColor: '#333333', marginBottom: 8 },
+  terminalHeaderTitle: { color: '#cccccc', fontSize: 10, fontWeight: '700', letterSpacing: 0.8 },
+  terminalHeaderPath: { color: '#858585', fontSize: 10, marginTop: 2 },
   terminalOutput: { flex: 1 },
   terminalLine: { color: '#cccccc', fontFamily: 'monospace', fontSize: 13, lineHeight: 21 },
   terminalCommand: { color: '#4ec9b0', marginTop: 6 },
