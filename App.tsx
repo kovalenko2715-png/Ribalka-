@@ -7,6 +7,7 @@ import * as SecureStore from 'expo-secure-store';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
+  Linking,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -22,6 +23,11 @@ type Tab = 'files' | 'editor' | 'preview' | 'ai' | 'source' | 'terminal' | 'plug
 type Repo = { id: number; name: string; full_name: string; private: boolean; default_branch: string };
 type Plugin = { id: string; name: string; description: string; code: string; enabled: boolean };
 type GitFile = { name: string; path: string; type: string; sha?: string };
+
+const GITHUB_OAUTH_CLIENT_ID = 'Ov23liEOawkxg4RxDfDO';
+const GITHUB_DEVICE_CODE_URL = 'https://github.com/login/device/code';
+const GITHUB_ACCESS_TOKEN_URL = 'https://github.com/login/oauth/access_token';
+const GITHUB_API_URL = 'https://api.github.com';
 
 const SAMPLE_HTML = `<!doctype html>
 <html><head><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -41,7 +47,7 @@ function getErrorMessage(error: unknown): string {
 }
 
 export default function App() {
-  const [tab, setTab] = useState<Tab>('editor');
+  const [tab, setTab] = useState<Tab>('files');
   const [code, setCode] = useState(SAMPLE_HTML);
   const [repos, setRepos] = useState<Repo[]>([]);
   const [selectedRepo, setSelectedRepo] = useState<Repo | null>(null);
@@ -63,7 +69,12 @@ export default function App() {
   const [terminalHistory, setTerminalHistory] = useState<string[]>(['CodyX local shell', 'Type help for available commands.']);
   const [terminalInput, setTerminalInput] = useState('');
   const [githubToken, setGithubToken] = useState('');
+  const [githubUsername, setGithubUsername] = useState('');
+  const [githubDeviceCode, setGithubDeviceCode] = useState('');
+  const [githubAuthLoading, setGithubAuthLoading] = useState(false);
+  const [showManualGitHubToken, setShowManualGitHubToken] = useState(false);
   const [aiKey, setAiKey] = useState('');
+  const [showAiSettings, setShowAiSettings] = useState(false);
   const [aiBase, setAiBase] = useState('https://api.openai.com/v1');
   const [aiModel, setAiModel] = useState('gpt-4o-mini');
   const [backendUrl, setBackendUrl] = useState('http://localhost:8787');
@@ -80,11 +91,13 @@ export default function App() {
   const pluginWebView = useRef<any>(null);
   const editorWebView = useRef<any>(null);
   const collaborationSocket = useRef<WebSocket | null>(null);
+  const githubAuthCancelled = useRef(false);
   const suppressCodeBroadcast = useRef(false);
 
   useEffect(() => {
     (async () => {
       setGithubToken((await SecureStore.getItemAsync('githubToken')) ?? '');
+      setGithubUsername((await AsyncStorage.getItem('githubUsername')) ?? '');
       setAiKey((await SecureStore.getItemAsync('aiKey')) ?? '');
       setAiBase((await AsyncStorage.getItem('aiBase')) ?? 'https://api.openai.com/v1');
       setAiModel((await AsyncStorage.getItem('aiModel')) ?? 'gpt-4o-mini');
@@ -210,6 +223,95 @@ export default function App() {
     Alert.alert('Saved', 'Credentials are stored only on this device.');
   }
 
+  async function signInWithGitHub() {
+    if (!GITHUB_OAUTH_CLIENT_ID) {
+      Alert.alert(
+        'GitHub sign-in needs setup',
+        'Create a GitHub OAuth App, then send me its Client ID. It is public and is not a password. Do not send the Client Secret or an access token.'
+      );
+      return;
+    }
+
+    setGithubAuthLoading(true);
+    githubAuthCancelled.current = false;
+    setGithubDeviceCode('');
+    try {
+      const deviceResponse = await fetch(GITHUB_DEVICE_CODE_URL, {
+        method: 'POST',
+        headers: { Accept: 'application/json', 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: `client_id=${encodeURIComponent(GITHUB_OAUTH_CLIENT_ID)}&scope=repo`,
+      });
+      const device = await deviceResponse.json();
+      if (!deviceResponse.ok || device.error) {
+        throw new Error(device.error_description || `Could not start GitHub sign-in (${deviceResponse.status}).`);
+      }
+
+      setGithubDeviceCode(device.user_code);
+      await Linking.openURL(device.verification_uri);
+
+      const expiresAt = Date.now() + device.expires_in * 1000;
+      let intervalSeconds = device.interval;
+      while (Date.now() < expiresAt) {
+        await new Promise(resolve => setTimeout(resolve, intervalSeconds * 1000));
+        if (githubAuthCancelled.current) return;
+        const tokenResponse = await fetch(GITHUB_ACCESS_TOKEN_URL, {
+          method: 'POST',
+          headers: { Accept: 'application/json', 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: [
+            `client_id=${encodeURIComponent(GITHUB_OAUTH_CLIENT_ID)}`,
+            `device_code=${encodeURIComponent(device.device_code)}`,
+            'grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Adevice_code',
+          ].join('&'),
+        });
+        const tokenData = await tokenResponse.json();
+        if (githubAuthCancelled.current) return;
+        if (tokenData.access_token) {
+          const userResponse = await fetch(`${GITHUB_API_URL}/user`, {
+            headers: { Authorization: `Bearer ${tokenData.access_token}`, Accept: 'application/vnd.github+json' },
+          });
+          if (!userResponse.ok) throw new Error(`GitHub account check failed (${userResponse.status}).`);
+          const user = await userResponse.json();
+          await SecureStore.setItemAsync('githubToken', tokenData.access_token);
+          await AsyncStorage.setItem('githubUsername', user.login);
+          setGithubToken(tokenData.access_token);
+          setGithubUsername(user.login);
+          setGithubDeviceCode('');
+          await loadRepos(tokenData.access_token);
+          return;
+        }
+        if (tokenData.error === 'authorization_pending') continue;
+        if (tokenData.error === 'slow_down') {
+          intervalSeconds += 5;
+          continue;
+        }
+        if (tokenData.error) {
+          throw new Error(tokenData.error_description || 'GitHub sign-in was not completed.');
+        }
+      }
+      throw new Error('GitHub sign-in code expired. Please try again.');
+    } catch (error) {
+      setGithubDeviceCode('');
+      Alert.alert('GitHub sign-in', getErrorMessage(error));
+    } finally {
+      setGithubAuthLoading(false);
+    }
+  }
+
+  async function signOutFromGitHub() {
+    await SecureStore.deleteItemAsync('githubToken');
+    await AsyncStorage.removeItem('githubUsername');
+    setGithubToken('');
+    setGithubUsername('');
+    setRepos([]);
+    setFiles([]);
+    setBranches([]);
+    setSelectedRepo(null);
+    setSelectedFile(null);
+    setWorkspaceMode(false);
+    setWorkspaceName('');
+    await AsyncStorage.multiRemove(['workspaceName', 'workspaceRepo']);
+  }
+
   async function backendRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
     if (!backendToken) throw new Error('Set the CodyX backend access token in Settings.');
     const response = await fetch(`${backendUrl.replace(/\/$/, '')}${path}`, {
@@ -225,15 +327,15 @@ export default function App() {
     return data as T;
   }
 
-  async function loadRepos() {
-    if (!githubToken) {
-      Alert.alert('GitHub token required', 'Create a fine-grained token in Settings.');
+  async function loadRepos(token = githubToken) {
+    if (!token) {
+      Alert.alert('Connect GitHub', 'Sign in with your GitHub account to browse repositories.');
       setTab('settings');
       return;
     }
     try {
-      const response = await fetch('https://api.github.com/user/repos?per_page=100&sort=updated', {
-        headers: { Authorization: `Bearer ${githubToken}`, Accept: 'application/vnd.github+json' },
+      const response = await fetch(`${GITHUB_API_URL}/user/repos?per_page=100&sort=updated`, {
+        headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json' },
       });
       if (!response.ok) throw new Error(`GitHub error ${response.status}`);
       setRepos(await response.json());
@@ -555,6 +657,10 @@ export default function App() {
 
   async function askAI() {
     if (!prompt.trim()) return Alert.alert('AI', 'Enter a prompt.');
+    if (!aiKey && !backendToken) {
+      Alert.alert('AI is optional', 'Connect GitHub to browse code. To enable AI, open Settings and choose AI assistant.');
+      return;
+    }
     setAiLoading(true);
     try {
       const messages = [
@@ -568,7 +674,7 @@ export default function App() {
       }).catch(() => null);
 
       if (!response) {
-        if (!aiKey) throw new Error('Configure the server or enter an API key.');
+        if (!aiKey) throw new Error('Set up an AI provider in Settings, or check the optional remote server connection.');
         response = await fetch(`${aiBase.replace(/\/$/, '')}/chat/completions`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${aiKey}` },
@@ -752,13 +858,21 @@ export default function App() {
         {tab === 'preview' && <WebView source={{ html: code }} style={styles.fill} originWhitelist={['*']} />}
         {tab === 'files' && <ScrollView style={styles.page}>
           <View style={styles.explorerHeading}><Text style={styles.explorerTitle}>EXPLORER</Text><Text style={styles.explorerActions}>···</Text></View>
+          {!githubToken ? <View style={styles.card}>
+            <Text style={styles.cardTitle}>Connect your GitHub account</Text>
+            <Text style={styles.muted}>Browse your repositories without copying access tokens.</Text>
+            <Pressable style={styles.primary} onPress={() => setTab('settings')}><Text style={styles.primaryText}>Connect GitHub</Text></Pressable>
+          </View> : <View style={styles.card}>
+            <Text style={styles.cardTitle}>Signed in as @{githubUsername || 'GitHub user'}</Text>
+            <Pressable style={styles.primary} onPress={() => { loadRepos(); }}><Text style={styles.primaryText}>Show my repositories</Text></Pressable>
+          </View>}
           <View style={styles.sectionHeading}><Text style={styles.sectionChevron}>⌄</Text><Text style={styles.sectionHeadingText}>OPEN EDITORS</Text></View>
           <Pressable style={styles.openEditorRow} onPress={() => setTab('editor')}><Text style={styles.fileTypeIcon}>◇</Text><Text style={styles.fileName}>{selectedFile?.name ?? 'index.html'}</Text></Pressable>
           <View style={styles.sectionHeading}><Text style={styles.sectionChevron}>⌄</Text><Text style={styles.sectionHeadingText}>ON THIS DEVICE</Text></View>
           {localFiles.filter(file => file.path.toLowerCase().includes(fileSearch.toLowerCase())).map(file => <Pressable key={`local-${file.path}`} style={styles.fileRow} onPress={() => openLocalFile(file)}>
             <Text style={styles.fileTypeIcon}>◇</Text><Text numberOfLines={1} style={styles.fileName}>{file.path}</Text>
           </Pressable>)}
-          <View style={styles.sectionHeading}><Text style={styles.sectionChevron}>⌄</Text><Text style={styles.sectionHeadingText}>{(workspaceName || selectedRepo?.name || 'NO FOLDER OPENED').toUpperCase()}</Text><Pressable onPress={loadRepos}><Text style={styles.explorerActions}>↻</Text></Pressable></View>
+          <View style={styles.sectionHeading}><Text style={styles.sectionChevron}>⌄</Text><Text style={styles.sectionHeadingText}>{(workspaceName || selectedRepo?.name || 'NO FOLDER OPENED').toUpperCase()}</Text><Pressable onPress={() => { loadRepos(); }}><Text style={styles.explorerActions}>↻</Text></Pressable></View>
           <TextInput style={styles.fileSearch} value={fileSearch} onChangeText={setFileSearch} placeholder="Filter files" placeholderTextColor="#858585" autoCapitalize="none" autoCorrect={false} />
           {!selectedRepo && <Text style={styles.emptyExplorer}>Open a GitHub repository to see files.</Text>}
           {repos.map(repo => <Pressable key={repo.id} style={styles.repoRow} onPress={() => loadRepo(repo)}>
@@ -786,6 +900,11 @@ export default function App() {
         </ScrollView>}
         {tab === 'ai' && <ScrollView style={styles.page} keyboardShouldPersistTaps="handled">
           <Text style={styles.title}>AI assistant</Text>
+          {!aiKey && !backendToken ? <View style={styles.card}>
+            <Text style={styles.cardTitle}>AI is optional</Text>
+            <Text style={styles.muted}>Connect GitHub to browse code. AI can be set up separately whenever you are ready.</Text>
+            <Pressable style={styles.secondary} onPress={() => setTab('settings')}><Text style={styles.secondaryText}>AI setup</Text></Pressable>
+          </View> : null}
           <TextInput style={styles.prompt} value={prompt} onChangeText={setPrompt} multiline placeholder="Ask to refactor or explain the code..." placeholderTextColor="#69758c" />
           <Pressable style={styles.primary} onPress={askAI}><Text style={styles.primaryText}>{aiLoading ? 'Thinking...' : 'Send to AI'}</Text></Pressable>
           {aiAnswer ? <><View style={styles.answer}><Text style={styles.answerText}>{aiAnswer}</Text></View><Pressable style={styles.primary} onPress={applyAIAnswer}><Text style={styles.primaryText}>Apply first code block</Text></Pressable></> : null}
@@ -839,18 +958,52 @@ export default function App() {
           <WebView ref={pluginWebView} source={{ html: '<html><body></body></html>' }} onMessage={onWebMessage} style={styles.hidden} />
         </ScrollView>}
         {tab === 'settings' && <ScrollView style={styles.page}>
-          <Text style={styles.title}>Settings</Text>
-          <Text style={styles.label}>GitHub fine-grained token</Text><TextInput style={styles.input} value={githubToken} onChangeText={setGithubToken} secureTextEntry placeholder="github_pat_..." placeholderTextColor="#69758c" />
-          <Text style={styles.label}>OpenAI-compatible API key</Text><TextInput style={styles.input} value={aiKey} onChangeText={setAiKey} secureTextEntry placeholder="sk-..." placeholderTextColor="#69758c" />
-          <Text style={styles.label}>Base URL</Text><TextInput style={styles.input} value={aiBase} onChangeText={setAiBase} autoCapitalize="none" />
-          <Text style={styles.label}>Model</Text><TextInput style={styles.input} value={aiModel} onChangeText={setAiModel} autoCapitalize="none" />
+          <Text style={styles.title}>Account & settings</Text>
+          <View style={styles.card}>
+            <Text style={styles.cardTitle}>GitHub</Text>
+            {githubUsername ? <>
+              <Text style={styles.muted}>Connected as @{githubUsername}</Text>
+              <Pressable style={styles.secondary} onPress={signOutFromGitHub}><Text style={styles.secondaryText}>Sign out</Text></Pressable>
+            </> : <>
+              <Text style={styles.muted}>Sign in once to browse repositories, including private ones. GitHub will show the requested access before you approve it; CodyX stores the session securely on this device.</Text>
+              <Pressable style={styles.primary} onPress={signInWithGitHub} disabled={githubAuthLoading}>
+                <Text style={styles.primaryText}>{githubAuthLoading ? 'Waiting for GitHub approval…' : 'Continue with GitHub'}</Text>
+              </Pressable>
+              {githubAuthLoading ? <Pressable style={styles.secondary} onPress={() => {
+                githubAuthCancelled.current = true;
+                setGithubAuthLoading(false);
+                setGithubDeviceCode('');
+              }}><Text style={styles.secondaryText}>Cancel sign-in</Text></Pressable> : null}
+              {githubDeviceCode ? <View style={styles.answer}>
+                <Text style={styles.answerText}>On GitHub, enter this one-time code:</Text>
+                <Text selectable style={styles.deviceCode}>{githubDeviceCode}</Text>
+              </View> : null}
+              {!GITHUB_OAUTH_CLIENT_ID ? <Text style={styles.muted}>One-time setup: create a GitHub OAuth App and share its public Client ID with me. Never share the Client Secret or an access token.</Text> : null}
+            </>}
+          </View>
+          <Pressable style={styles.secondary} onPress={() => setShowManualGitHubToken(value => !value)}>
+            <Text style={styles.secondaryText}>{showManualGitHubToken ? 'Hide' : 'Advanced'}: use a GitHub token instead</Text>
+          </Pressable>
+          {showManualGitHubToken && <>
+            <Text style={styles.label}>Personal access token (optional)</Text>
+            <TextInput style={styles.input} value={githubToken} onChangeText={setGithubToken} secureTextEntry placeholder="Only if you prefer manual setup" placeholderTextColor="#69758c" autoCapitalize="none" />
+          </>}
+          <Pressable style={styles.secondary} onPress={() => setShowAiSettings(value => !value)}>
+            <Text style={styles.secondaryText}>{showAiSettings ? 'Hide' : 'AI assistant'} (optional)</Text>
+          </Pressable>
+          {showAiSettings && <>
+            <Text style={styles.muted}>GitHub sign-in connects repositories. AI usage is separate and may require an account or API key from an AI provider.</Text>
+            <Text style={styles.label}>AI provider API key</Text><TextInput style={styles.input} value={aiKey} onChangeText={setAiKey} secureTextEntry placeholder="Optional" placeholderTextColor="#69758c" />
+            <Text style={styles.label}>Provider API address</Text><TextInput style={styles.input} value={aiBase} onChangeText={setAiBase} autoCapitalize="none" />
+            <Text style={styles.label}>Model</Text><TextInput style={styles.input} value={aiModel} onChangeText={setAiModel} autoCapitalize="none" />
+          </>}
           <Pressable style={styles.secondary} onPress={() => setShowAdvancedServer(value => !value)}><Text style={styles.secondaryText}>{showAdvancedServer ? 'Hide' : 'Advanced'} remote server settings (optional)</Text></Pressable>
           {showAdvancedServer && <>
             <Text style={styles.label}>Backend address</Text><TextInput style={styles.input} value={backendUrl} onChangeText={setBackendUrl} autoCapitalize="none" autoCorrect={false} placeholder="http://192.168.1.20:8787" placeholderTextColor="#69758c" />
             <Text style={styles.label}>Backend password</Text><TextInput style={styles.input} value={backendToken} onChangeText={setBackendToken} secureTextEntry autoCapitalize="none" placeholder="Optional" placeholderTextColor="#69758c" />
             <Text style={styles.label}>Collaboration room</Text><TextInput style={styles.input} value={collaborationRoom} onChangeText={setCollaborationRoom} autoCapitalize="none" autoCorrect={false} />
           </>}
-          <Pressable style={styles.primary} onPress={saveSecrets}><Text style={styles.primaryText}>Save settings</Text></Pressable>
+          <Pressable style={styles.primary} onPress={saveSecrets}><Text style={styles.primaryText}>Save preferences</Text></Pressable>
           <View style={styles.actionRow}><Pressable style={styles.secondary} onPress={importFile}><Text style={styles.secondaryText}>Import file</Text></Pressable><Pressable style={styles.secondary} onPress={saveFile}><Text style={styles.secondaryText}>Export file</Text></Pressable></View>
         </ScrollView>}
       </View>
@@ -887,6 +1040,7 @@ const styles = StyleSheet.create({
   title: { color: '#cccccc', fontSize: 16, fontWeight: '600', marginBottom: 12, marginTop: 8 },
   card: { padding: 12, backgroundColor: '#252526', borderBottomWidth: 1, borderColor: '#333333', marginBottom: 1 },
   cardTitle: { color: '#cccccc', fontSize: 14, fontWeight: '600' },
+  deviceCode: { color: '#ffffff', fontSize: 28, fontWeight: '800', letterSpacing: 4, textAlign: 'center', marginTop: 12 },
   muted: { color: '#858585', marginTop: 4, fontSize: 11 },
   row: { paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: '#333333' },
   rowText: { color: '#cccccc', fontSize: 13 },

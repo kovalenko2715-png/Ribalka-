@@ -32,6 +32,15 @@ available to the local shell. Commands run as the CodyX Android app, with the
 same permissions as the app; the workspace is the starting directory, not a
 separate Linux security sandbox.
 
+## GitHub account sign-in
+
+CodyX uses GitHub's device authorization flow instead of requiring a personal
+access token to be pasted into the app. Register a GitHub OAuth App with
+**Enable Device Flow** enabled, then set its public Client ID in
+`GITHUB_OAUTH_CLIENT_ID` in `App.tsx` before building. The app requests the
+`repo` scope so it can list private repositories and make the GitHub edits
+offered in the app. Never put the OAuth app's Client Secret in the mobile app.
+
 ## CodyX backend
 
 ```bash
