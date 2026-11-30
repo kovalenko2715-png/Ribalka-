@@ -8,6 +8,7 @@ A native Android workspace for mobile coding with:
 - On-device Android shell (limited; no Node.js, npm, or Git)
 - OpenAI-compatible AI assistant
 - Persistent on-device chat history with the active editor file included in AI requests
+- Bounded coding-agent tools for workspace file edits and creating disabled plugins; no arbitrary shell commands or automatic third-party code downloads
 - Apply AI-generated code blocks directly in the editor
 - HTML preview
 - Custom JavaScript plugins

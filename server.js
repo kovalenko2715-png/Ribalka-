@@ -210,6 +210,10 @@ app.post('/api/ai/chat', async (req, res) => {
         model: req.body.model || AI_MODEL,
         temperature: req.body.temperature ?? 0.2,
         messages: req.body.messages,
+        ...(Array.isArray(req.body.tools) ? {
+          tools: req.body.tools,
+          tool_choice: req.body.tool_choice || 'auto',
+        } : {}),
       }),
     });
     const data = await response.json();

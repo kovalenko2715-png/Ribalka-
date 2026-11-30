@@ -27,11 +27,73 @@ type Plugin = { id: string; name: string; description: string; code: string; ena
 type GitFile = { name: string; path: string; type: string; sha?: string };
 type ChatMessage = { id: string; role: 'user' | 'assistant'; content: string };
 type ChatConversation = { id: string; title: string; updatedAt: number; messages: ChatMessage[] };
+type AgentToolCall = { id: string; type: 'function'; function: { name: string; arguments: string } };
+type ChatRequestMessage =
+  | { role: 'system' | 'user'; content: string }
+  | { role: 'assistant'; content: string | null; tool_calls?: AgentToolCall[] }
+  | { role: 'tool'; tool_call_id: string; content: string };
 
 const GITHUB_OAUTH_CLIENT_ID = 'Ov23liEOawkxg4RxDfDO';
 const GITHUB_DEVICE_CODE_URL = 'https://github.com/login/device/code';
 const GITHUB_ACCESS_TOKEN_URL = 'https://github.com/login/oauth/access_token';
 const GITHUB_API_URL = 'https://api.github.com';
+
+const AGENT_TOOLS = [
+  {
+    type: 'function',
+    function: {
+      name: 'list_workspace_files',
+      description: 'List files in the CodyX workspace. Hidden dependency folders and likely secrets are excluded.',
+      parameters: { type: 'object', properties: {}, additionalProperties: false },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'read_workspace_file',
+      description: 'Read a UTF-8 text file inside the CodyX workspace.',
+      parameters: {
+        type: 'object',
+        properties: { path: { type: 'string', description: 'Relative file path inside the workspace' } },
+        required: ['path'],
+        additionalProperties: false,
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'write_workspace_file',
+      description: 'Create or update a UTF-8 text file inside the CodyX workspace.',
+      parameters: {
+        type: 'object',
+        properties: {
+          path: { type: 'string', description: 'Relative file path inside the workspace' },
+          content: { type: 'string', description: 'Complete new file content' },
+        },
+        required: ['path', 'content'],
+        additionalProperties: false,
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'create_plugin',
+      description: 'Create a CodyX JavaScript text-transform plugin. New plugins are saved disabled and are never executed automatically.',
+      parameters: {
+        type: 'object',
+        properties: {
+          name: { type: 'string', description: 'Short plugin name' },
+          description: { type: 'string', description: 'What the plugin does' },
+          code: { type: 'string', description: "JavaScript function body. It receives input and must return the transformed text." },
+        },
+        required: ['name', 'description', 'code'],
+        additionalProperties: false,
+      },
+    },
+  },
+] as const;
 
 const SAMPLE_HTML = `<!doctype html>
 <html><head><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -188,6 +250,31 @@ function t(text: string): string {
   return RU[text] ?? text;
 }
 
+function validateAgentPath(value: unknown): string {
+  if (typeof value !== 'string' || value.length > 512) throw new Error('Путь должен быть относительным и не длиннее 512 символов.');
+  const path = value.replace(/\\/g, '/');
+  const parts = path.split('/');
+  if (
+    !path ||
+    path.startsWith('/') ||
+    /[\u0000-\u001f]/.test(path) ||
+    parts.some(part => !part || part === '.' || part === '..' || part === '.git' || part === 'node_modules') ||
+    /(^|\/)(?:\.env(?:\.[^/]*)?|secrets?(?:\.[^/]*)?|[^/]+\.(?:pem|key))$/i.test(path)
+  ) {
+    throw new Error('Этот путь запрещён или находится за пределами рабочей папки.');
+  }
+  return path;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isAgentToolCall(value: unknown): value is AgentToolCall {
+  if (!isRecord(value) || value.type !== 'function' || typeof value.id !== 'string' || !isRecord(value.function)) return false;
+  return typeof value.function.name === 'string' && typeof value.function.arguments === 'string';
+}
+
 function getErrorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
@@ -229,11 +316,14 @@ export default function App() {
   const [collaborationRoom, setCollaborationRoom] = useState('codyx-room');
   const [prompt, setPrompt] = useState('');
   const [aiLoading, setAiLoading] = useState(false);
+  const [agentMode, setAgentMode] = useState(true);
+  const [agentProgress, setAgentProgress] = useState('');
   const [conversations, setConversations] = useState<ChatConversation[]>([]);
   const [activeConversationId, setActiveConversationId] = useState('');
   const [chatHistoryVisible, setChatHistoryVisible] = useState(false);
   const [chatHistoryReady, setChatHistoryReady] = useState(false);
   const [plugins, setPlugins] = useState<Plugin[]>(DEFAULT_PLUGINS);
+  const pluginsRef = useRef<Plugin[]>(plugins);
   const [newPluginName, setNewPluginName] = useState('');
   const [newPluginCode, setNewPluginCode] = useState(`return input.replace(/TODO/g, 'DONE');`);
   const [pluginOutput, setPluginOutput] = useState('');
@@ -244,6 +334,10 @@ export default function App() {
   const suppressCodeBroadcast = useRef(false);
   const chatListRef = useRef<ScrollView>(null);
   const activeConversation = conversations.find(conversation => conversation.id === activeConversationId);
+
+  useEffect(() => {
+    pluginsRef.current = plugins;
+  }, [plugins]);
 
   useEffect(() => {
     (async () => {
@@ -816,6 +910,107 @@ export default function App() {
     setTab('ai');
   }
 
+  async function executeAgentTool(call: AgentToolCall): Promise<unknown> {
+    let parsedArguments: unknown;
+    try {
+      parsedArguments = JSON.parse(call.function.arguments);
+    } catch {
+      throw new Error('ИИ передал аргументы инструмента в неверном формате.');
+    }
+    if (!isRecord(parsedArguments)) throw new Error('Аргументы инструмента должны быть объектом.');
+    const args = parsedArguments;
+
+    switch (call.function.name) {
+      case 'list_workspace_files': {
+        setAgentProgress('Просматриваю файлы рабочей папки…');
+        const allFiles = workspaceMode && workspaceName
+          ? (await backendRequest<{ files: GitFile[] }>(`/api/workspaces/${encodeURIComponent(workspaceName)}/files`)).files
+          : fileSource === 'github' && selectedRepo
+            ? files
+            : await CodyxTerminal.listFiles();
+        const visibleFiles = allFiles
+          .filter(file => {
+            try {
+              validateAgentPath(file.path);
+              return true;
+            } catch {
+              return false;
+            }
+          })
+          .map(file => file.path);
+        return { workspace: workspaceMode ? workspaceName : 'CodyX на устройстве', total: visibleFiles.length, files: visibleFiles.slice(0, 200) };
+      }
+      case 'read_workspace_file': {
+        const path = validateAgentPath(args.path);
+        setAgentProgress(`Читаю ${path}…`);
+        let content: string;
+        if (workspaceMode && workspaceName) {
+          content = (await backendRequest<{ content: string }>(`/api/workspaces/${encodeURIComponent(workspaceName)}/file?path=${encodeURIComponent(path)}`)).content;
+        } else if (fileSource === 'github' && selectedRepo) {
+          const encodedPath = path.split('/').map(encodeURIComponent).join('/');
+          const response = await fetch(`${GITHUB_API_URL}/repos/${selectedRepo.full_name}/contents/${encodedPath}?ref=${encodeURIComponent(selectedBranch)}`, {
+            headers: { Authorization: `Bearer ${githubToken}`, Accept: 'application/vnd.github.raw+json' },
+          });
+          if (!response.ok) throw new Error(`Не удалось прочитать файл GitHub (${response.status}).`);
+          content = await response.text();
+        } else {
+          content = await CodyxTerminal.readFile(path);
+        }
+        const maxCharacters = 30_000;
+        return { path, content: content.slice(0, maxCharacters), truncated: content.length > maxCharacters };
+      }
+      case 'write_workspace_file': {
+        const path = validateAgentPath(args.path);
+        if (typeof args.content !== 'string' || args.content.length > 500_000 || new TextEncoder().encode(args.content).length > 1_500_000) {
+          throw new Error('Содержимое должно быть текстом размером не более 1,5 МБ.');
+        }
+        setAgentProgress(`Сохраняю ${path}…`);
+        if (workspaceMode && workspaceName) {
+          await backendRequest(`/api/workspaces/${encodeURIComponent(workspaceName)}/file`, {
+            method: 'PUT',
+            body: JSON.stringify({ path, content: args.content }),
+          });
+          await refreshWorkspaceFiles();
+          if (selectedFile?.path === path) setCode(args.content);
+        } else if (fileSource === 'github' && selectedRepo) {
+          if (selectedFile?.path !== path) {
+            throw new Error('В режиме прямого просмотра GitHub можно менять только открытый файл. Для изменений нескольких файлов открой локальную или серверную рабочую копию.');
+          }
+          setCode(args.content);
+          return { ok: true, path, workspace: 'Открытый файл GitHub', note: 'Изменение находится в редакторе и ещё не отправлено. Пользователь должен проверить и отправить его через Source Control.' };
+        } else {
+          await CodyxTerminal.writeFile(path, args.content);
+          setLocalFiles(await CodyxTerminal.listFiles());
+          if (fileSource === 'local' && selectedFile?.path === path) setCode(args.content);
+        }
+        return { ok: true, path, workspace: workspaceMode ? workspaceName : 'CodyX на устройстве' };
+      }
+      case 'create_plugin': {
+        const name = typeof args.name === 'string' ? args.name.trim() : '';
+        const description = typeof args.description === 'string' ? args.description.trim() : '';
+        const code = typeof args.code === 'string' ? args.code : '';
+        if (!name || name.length > 60 || !description || description.length > 200 || !code.trim() || code.length > 5_000) {
+          throw new Error('Нужны название (до 60 символов), описание (до 200 символов) и код (до 5000 символов).');
+        }
+        const plugin: Plugin = {
+          id: `agent-plugin-${Date.now()}-${pluginsRef.current.length}`,
+          name,
+          description,
+          code,
+          enabled: false,
+        };
+        const nextPlugins = [...pluginsRef.current, plugin];
+        pluginsRef.current = nextPlugins;
+        setPlugins(nextPlugins);
+        await AsyncStorage.setItem('plugins', JSON.stringify(nextPlugins));
+        setAgentProgress(`Создал расширение «${name}»; оно сохранено выключенным.`);
+        return { ok: true, name, enabled: false, note: 'Пользователь может включить и запустить расширение вручную в разделе «Ещё» → «Расширения».' };
+      }
+      default:
+        throw new Error(`Инструмент «${call.function.name}» не разрешён.`);
+    }
+  }
+
   async function askAI() {
     const userPrompt = prompt.trim();
     if (!userPrompt || aiLoading) return;
@@ -846,40 +1041,104 @@ export default function App() {
     ]);
 
     setAiLoading(true);
+    setAgentProgress(agentMode ? 'Планирую работу…' : 'Жду ответ…');
+    const completedActions: string[] = [];
     try {
-      const messages = [
-        { role: 'system' as const, content: 'You are a helpful coding assistant. Answer in the user’s language. Use the conversation history to understand follow-up questions. The current editor contents are provided with the latest user request; explain changes clearly and provide code when useful.' },
-        ...priorMessages.map(message => ({ role: message.role, content: message.content })),
-        { role: 'user' as const, content: `${userPrompt}\n\nТекущий код редактора (${selectedFile?.name ?? 'index.html'}):\n\`\`\`\n${code}\n\`\`\`` },
-      ];
-      let response = await fetch(`${backendUrl.replace(/\/$/, '')}/api/ai/chat`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${backendToken}` },
-        body: JSON.stringify({ model: aiModel, messages }),
-      }).catch(() => null);
+      const requestUserContent = `${userPrompt}\n\nТекущий код редактора (${selectedFile?.name ?? 'index.html'}):\n${code}`;
+      const systemContent = agentMode
+        ? `Ты — агент программирования CodyX. Отвечай на языке пользователя и используй историю диалога. Доступны инструменты списка и чтения файлов, записи в рабочую папку CodyX и создания расширений. ${fileSource === 'github' && selectedRepo && !workspaceMode ? 'В прямом режиме GitHub можно читать репозиторий, но менять только открытый файл; изменения остаются в редакторе и не коммитятся.' : 'Изменяй только файлы выбранной рабочей папки.'} Сначала изучай файлы, затем вноси только необходимые изменения. Не утверждай, что выполнил действие, если инструмент его не подтвердил. Не запускай команды оболочки, не скачивай и не исполняй сторонний код. Созданные расширения сохраняются выключенными и не запускаются автоматически.`
+        : 'Ты — помощник по программированию. Отвечай на языке пользователя и используй историю диалога. Текущий код редактора приложен к последнему сообщению.';
+      const requestMessages: ChatRequestMessage[] = [{ role: 'system', content: systemContent }];
+      priorMessages.forEach(message => requestMessages.push({ role: message.role, content: message.content }));
+      requestMessages.push({ role: 'user', content: requestUserContent });
+      let answer = '';
+      let toolCallsUsed = 0;
+      const maxAgentRounds = 6;
 
-      if (!response) {
-        if (!aiKey) throw new Error('Set up an AI provider in Settings, or check the optional remote server connection.');
-        response = await fetch(`${aiBase.replace(/\/$/, '')}/chat/completions`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${aiKey}` },
-        body: JSON.stringify({
+      for (let round = 0; round < (agentMode ? maxAgentRounds : 1); round += 1) {
+        const requestBody = JSON.stringify({
           model: aiModel,
-          messages,
-        }),
-      });
+          messages: requestMessages,
+          ...(agentMode ? { tools: AGENT_TOOLS, tool_choice: 'auto' } : {}),
+        });
+        let response = await fetch(`${backendUrl.replace(/\/$/, '')}/api/ai/chat`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${backendToken}` },
+          body: requestBody,
+        }).catch(() => null);
+
+        if (!response) {
+          if (!aiKey) throw new Error('Не удалось подключиться к серверу CodyX. Настройте ИИ-провайдера или проверьте адрес сервера.');
+          response = await fetch(`${aiBase.replace(/\/$/, '')}/chat/completions`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${aiKey}` },
+            body: requestBody,
+          });
+        }
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error?.message ?? `Ошибка ИИ ${response.status}`);
+        const assistantMessage = data.choices?.[0]?.message;
+        if (!assistantMessage) throw new Error('ИИ вернул ответ в неподдерживаемом формате.');
+        const rawToolCalls: unknown = assistantMessage.tool_calls;
+        if (rawToolCalls != null && !Array.isArray(rawToolCalls)) throw new Error('ИИ вернул некорректный список инструментов.');
+        const toolCalls = agentMode && Array.isArray(rawToolCalls) ? rawToolCalls.filter(isAgentToolCall) : [];
+        if (Array.isArray(rawToolCalls) && toolCalls.length !== rawToolCalls.length) {
+          throw new Error('ИИ вернул некорректный вызов инструмента.');
+        }
+
+        if (!toolCalls.length) {
+          if (typeof assistantMessage.content !== 'string' || !assistantMessage.content.trim()) {
+            throw new Error('ИИ вернул пустой ответ.');
+          }
+          answer = assistantMessage.content;
+          break;
+        }
+
+        if (toolCallsUsed + toolCalls.length > 12) throw new Error('Достигнут лимит действий агента за один запрос.');
+        toolCallsUsed += toolCalls.length;
+        requestMessages.push({
+          role: 'assistant',
+          content: typeof assistantMessage.content === 'string' ? assistantMessage.content : null,
+          tool_calls: toolCalls,
+        });
+
+        for (const call of toolCalls) {
+          let result: unknown;
+          try {
+            result = await executeAgentTool(call);
+          } catch (error) {
+            result = { error: getErrorMessage(error) };
+          }
+          if (
+            (call.function.name === 'write_workspace_file' || call.function.name === 'create_plugin') &&
+            isRecord(result) &&
+            result.ok === true
+          ) {
+            completedActions.push(call.function.name === 'write_workspace_file'
+              ? result.workspace === 'Открытый файл GitHub'
+                ? `Изменён буфер ${String(result.path)}; GitHub-коммит не отправлен`
+                : `Сохранён файл: ${String(result.path)}`
+              : `Создано выключенное расширение: ${String(result.name)}`);
+          }
+          requestMessages.push({ role: 'tool', tool_call_id: call.id, content: JSON.stringify(result) });
+        }
       }
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error?.message ?? `Ошибка ИИ ${response.status}`);
-      const answer = data.choices?.[0]?.message?.content;
-      if (typeof answer !== 'string' || !answer.trim()) throw new Error('ИИ вернул пустой ответ.');
+
+      if (!answer) throw new Error(`Агент не завершил задачу за ${maxAgentRounds} шагов. Уточните запрос или разделите его на части.`);
       setConversations(current => current.map(item => item.id === conversationId
         ? { ...item, updatedAt: Date.now(), messages: [...item.messages, { id: `message-${Date.now()}`, role: 'assistant', content: answer }] }
         : item));
     } catch (error: any) {
+      if (completedActions.length) {
+        const failureMessage = `Агент остановлен: ${getErrorMessage(error)}\n\nУспешно выполнено до остановки:\n${completedActions.map(action => `• ${action}`).join('\n')}`;
+        setConversations(current => current.map(item => item.id === conversationId
+          ? { ...item, updatedAt: Date.now(), messages: [...item.messages, { id: `message-${Date.now()}`, role: 'assistant', content: failureMessage }] }
+          : item));
+      }
       Alert.alert(t('AI'), error.message);
     } finally {
       setAiLoading(false);
+      setAgentProgress('');
     }
   }
 
@@ -1141,7 +1400,7 @@ export default function App() {
                   ))}
                 </View>
               </View>}
-              {aiLoading ? <View style={[styles.messageRow, styles.assistantMessageRow]}><View style={[styles.messageBubble, styles.assistantMessageBubble]}><Text style={styles.chatMuted}>Думаю…</Text></View></View> : null}
+              {aiLoading ? <View style={[styles.messageRow, styles.assistantMessageRow]}><View style={[styles.messageBubble, styles.assistantMessageBubble]}><Text style={styles.chatMuted}>{agentProgress || 'Думаю…'}</Text></View></View> : null}
             </ScrollView>
             <View style={styles.chatComposerArea}>
               {!aiKey && !backendToken ? <Pressable style={styles.aiSetupNotice} onPress={() => setTab('settings')}>
@@ -1151,6 +1410,16 @@ export default function App() {
               <View style={styles.contextRow}>
                 <Pressable style={styles.contextChip} accessibilityRole="button" accessibilityLabel="Открыть файл редактора" onPress={() => setTab('editor')}>
                   <Text style={styles.contextChipText}>◇  {selectedFile?.name ?? 'index.html'}</Text>
+                </Pressable>
+                <Pressable
+                  style={[styles.agentModeChip, agentMode && styles.agentModeChipActive]}
+                  accessibilityRole="button"
+                  accessibilityLabel="Переключить режим агента"
+                  accessibilityState={{ selected: agentMode, disabled: aiLoading }}
+                  disabled={aiLoading}
+                  onPress={() => setAgentMode(value => !value)}
+                >
+                  <Text style={[styles.agentModeChipText, agentMode && styles.agentModeChipTextActive]}>{agentMode ? 'Агент · Вкл.' : 'Агент · Выкл.'}</Text>
                 </Pressable>
                 {selectedRepo ? <Text numberOfLines={1} style={styles.contextRepo}>{selectedRepo.name}</Text> : null}
               </View>
@@ -1167,7 +1436,11 @@ export default function App() {
                   accessibilityLabel="Сообщение для ИИ"
                 />
                 <View style={styles.composerActions}>
-                  <Text style={styles.composerHint}>Код редактора приложен к запросу</Text>
+                  <Text numberOfLines={2} style={styles.composerHint}>
+                    {agentMode
+                      ? workspaceMode ? 'Агент работает в рабочей копии сервера' : fileSource === 'github' && selectedRepo ? 'GitHub: меняется открытый файл, коммит вручную' : 'Агент работает в папке CodyX на устройстве'
+                      : 'Код редактора приложен к запросу'}
+                  </Text>
                   <Pressable
                     style={[styles.sendButton, (!prompt.trim() || aiLoading) && styles.sendButtonDisabled]}
                     accessibilityRole="button"
@@ -1380,6 +1653,10 @@ const styles = StyleSheet.create({
   contextRow: { minHeight: 38, flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 6 },
   contextChip: { minHeight: 34, justifyContent: 'center', paddingHorizontal: 12, backgroundColor: '#2b2b2b', borderWidth: 1, borderColor: '#3d3d3d', borderRadius: 17 },
   contextChipText: { color: '#d5d5d5', fontSize: 12 },
+  agentModeChip: { minHeight: 34, justifyContent: 'center', paddingHorizontal: 12, backgroundColor: '#2b2b2b', borderWidth: 1, borderColor: '#3d3d3d', borderRadius: 17 },
+  agentModeChipActive: { backgroundColor: '#3a3347', borderColor: '#8f79c4' },
+  agentModeChipText: { color: '#b8b8b8', fontSize: 12 },
+  agentModeChipTextActive: { color: '#e5dcff' },
   contextRepo: { flex: 1, color: '#a0a0a0', fontSize: 12 },
   chatComposer: { paddingHorizontal: 14, paddingTop: 10, paddingBottom: 8, backgroundColor: '#2a2a2a', borderWidth: 1, borderColor: '#414141', borderRadius: 22 },
   chatInput: { minHeight: 44, maxHeight: 128, paddingTop: 8, paddingBottom: 8, color: '#eeeeee', fontSize: 15, lineHeight: 21, textAlignVertical: 'top' },
