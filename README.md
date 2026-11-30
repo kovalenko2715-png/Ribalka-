@@ -17,7 +17,7 @@ A native Android workspace for mobile coding with:
 - Branch creation and branch merge through GitHub API
 - Commit history and direct GitHub commits
 - Plugin JSON import
-- Russian-language VS Code-inspired workbench adapted for touch, with a vertical activity bar for Files, Code, Terminal, Git, and tools
+- Russian-language, touch-first workbench with Codex-inspired dark styling and a bottom navigation bar for Files, Code, Terminal, Git, and AI
 
 ## On-device terminal
 

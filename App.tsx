@@ -120,7 +120,7 @@ const RU: Record<string, string> = {
   'Run on editor': 'Запустить в редакторе',
   'Import plugin JSON': 'Импортировать расширение JSON',
   'Tools & settings': 'Инструменты и настройки',
-  'Editor, files, terminal and Git are in the bottom bar.': 'Редактор, файлы, терминал и Git — на панели слева.',
+  'Editor, files, terminal and Git are in the bottom bar.': 'Файлы, редактор, терминал и Git — на нижней панели.',
   'Preview': 'Предпросмотр',
   'Run the current HTML page': 'Запустить текущую HTML-страницу',
   'Ask for help with your code': 'Помощь с кодом',
@@ -175,7 +175,7 @@ const RU: Record<string, string> = {
   'Plugin error': 'Ошибка расширения',
   'GitHub sign-in was not completed.': 'Вход в GitHub не завершён.',
   'GitHub sign-in code expired. Please try again.': 'Срок действия кода истёк. Попробуйте ещё раз.',
-  'The editor, files, terminal, and Git are on the left activity bar.': 'Редактор, файлы, терминал и Git — на панели слева.',
+  'The editor, files, terminal, and Git are on the left activity bar.': 'Файлы, редактор, терминал и Git — на нижней панели.',
   'One-time setup: create a GitHub OAuth App and share its public Client ID with me. Never share the Client Secret or an access token.': 'Первичная настройка: создайте OAuth-приложение GitHub и укажите публичный Client ID. Не отправляйте Client Secret или токен.',
   'Set up an AI provider in Settings, or check the optional remote server connection.': 'Настройте ИИ-провайдера или подключение к удалённому серверу.',
 };
@@ -945,7 +945,7 @@ export default function App() {
       files: 'Файлы', editor: 'Код', preview: 'Обзор', ai: 'ИИ',
       source: 'Git', terminal: 'Терм.', plugins: 'Модули', settings: 'Настр.', more: 'Ещё',
     };
-    return <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={() => {
+    return <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ selected: tab === id }} onPress={() => {
       if (id === 'files' && githubToken) loadRepos();
       setTab(id);
     }} style={[styles.activityButton, tab === id && styles.activityButtonActive]}>
@@ -967,15 +967,6 @@ export default function App() {
         <Pressable style={styles.headerAction} accessibilityRole="button" accessibilityLabel="Другие инструменты" onPress={() => setTab('more')}><Text style={styles.headerActionText}>•••</Text></Pressable>
       </View>
       <View style={styles.workbench}>
-        <View style={styles.activityRail}>
-          <ActivityButton id="files" label={t('Files')} />
-          <ActivityButton id="editor" label={t('Code')} />
-          <ActivityButton id="source" label={t('Git')} />
-          <ActivityButton id="terminal" label={t('Terminal')} />
-          <View style={styles.activityRailSpacer} />
-          <ActivityButton id="more" label={t('More')} />
-          <ActivityButton id="settings" label={t('Account & settings')} />
-        </View>
         <View style={styles.workbenchMain}>
         {tab === 'editor' && <>
           <View style={styles.editorTabs}>
@@ -987,7 +978,7 @@ export default function App() {
           <WebView ref={editorWebView} source={{ html: editorHtml }} onMessage={onWebMessage} style={styles.fill} originWhitelist={['*']} />
         </>}
         {tab === 'preview' && <WebView source={{ html: code }} style={styles.fill} originWhitelist={['*']} />}
-        {tab === 'files' && <ScrollView style={styles.page}>
+        {tab === 'files' && <ScrollView style={styles.page} contentContainerStyle={styles.pageContent}>
           <View style={styles.explorerHeading}><Text style={styles.explorerTitle}>{t('EXPLORER')}</Text><Text style={styles.explorerActions}>···</Text></View>
           {!githubToken ? <View style={styles.card}>
             <Text style={styles.cardTitle}>{t('Connect your GitHub account')}</Text>
@@ -1026,7 +1017,7 @@ export default function App() {
             })}
           </>}
         </ScrollView>}
-        {tab === 'ai' && <ScrollView style={styles.page} keyboardShouldPersistTaps="handled">
+        {tab === 'ai' && <ScrollView style={styles.page} contentContainerStyle={styles.pageContent} keyboardShouldPersistTaps="handled">
           <Text style={styles.title}>{t('AI assistant')}</Text>
           {!aiKey && !backendToken ? <View style={styles.card}>
             <Text style={styles.cardTitle}>{t('AI is optional')}</Text>
@@ -1037,7 +1028,7 @@ export default function App() {
           <Pressable style={styles.primary} onPress={askAI}><Text style={styles.primaryText}>{aiLoading ? t('Thinking...') : t('Send to AI')}</Text></Pressable>
           {aiAnswer ? <><View style={styles.answer}><Text style={styles.answerText}>{aiAnswer}</Text></View><Pressable style={styles.primary} onPress={applyAIAnswer}><Text style={styles.primaryText}>{t('Apply first code block')}</Text></Pressable></> : null}
         </ScrollView>}
-        {tab === 'source' && <ScrollView style={styles.page}>
+        {tab === 'source' && <ScrollView style={styles.page} contentContainerStyle={styles.pageContent}>
           <Text style={styles.title}>{t('Source Control')}</Text>
           {selectedRepo && selectedFile && fileSource !== 'local' ? <>
             <View style={styles.card}><Text style={styles.cardTitle}>{selectedFile.path}</Text><Text style={styles.muted}>{selectedRepo.full_name} · {selectedBranch}{workspaceMode ? ` · ${t('local workspace')}` : ` · ${t('GitHub API')}`}</Text></View>
@@ -1071,7 +1062,7 @@ export default function App() {
             <TextInput style={styles.terminalInput} value={terminalInput} onChangeText={setTerminalInput} onSubmitEditing={runTerminalCommand} autoCapitalize="none" autoCorrect={false} placeholder={t('Run local Android shell command')} placeholderTextColor="#68758a" />
           </View>
         </View>}
-        {tab === 'plugins' && <ScrollView style={styles.page}>
+        {tab === 'plugins' && <ScrollView style={styles.page} contentContainerStyle={styles.pageContent}>
           <Text style={styles.title}>{t('Plugins')}</Text>
           {plugins.map(plugin => <View key={plugin.id} style={styles.pluginCard}>
             <Pressable onPress={() => togglePlugin(plugin.id)}><Text style={styles.cardTitle}>{plugin.enabled ? '●' : '○'}  {plugin.name}</Text></Pressable>
@@ -1104,7 +1095,7 @@ export default function App() {
             </Pressable>
           ))}
         </ScrollView>}
-        {tab === 'settings' && <ScrollView style={styles.page}>
+        {tab === 'settings' && <ScrollView style={styles.page} contentContainerStyle={styles.pageContent}>
           <Text style={styles.title}>{t('Account & settings')}</Text>
           <View style={styles.card}>
             <Text style={styles.cardTitle}>GitHub</Text>
@@ -1163,101 +1154,109 @@ export default function App() {
         <Text style={styles.statusText}>{selectedFile?.name.split('.').pop()?.toUpperCase() ?? 'HTML'}</Text>
         <Text style={styles.statusText}>UTF-8</Text>
       </View>
+      <View style={styles.activityRail}>
+        <ActivityButton id="files" label={t('Files')} />
+        <ActivityButton id="editor" label={t('Code')} />
+        <ActivityButton id="terminal" label={t('Terminal')} />
+        <ActivityButton id="source" label={t('Git')} />
+        <ActivityButton id="ai" label={t('AI')} />
+        <ActivityButton id="more" label={t('More')} />
+      </View>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: '#1e1e1e' },
-  header: { height: 56, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 10, backgroundColor: '#181818', borderBottomWidth: 1, borderBottomColor: '#2b2b2b' },
-  headerMenu: { width: 44, height: 48, alignItems: 'center', justifyContent: 'center' },
+  safe: { flex: 1, backgroundColor: '#212121' },
+  header: { height: 56, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 8, backgroundColor: '#212121', borderBottomWidth: 1, borderBottomColor: '#343434' },
+  headerMenu: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
   headerMenuText: { color: '#cccccc', fontSize: 20 },
   headerTitle: { flex: 1, paddingLeft: 4 },
-  logo: { color: '#e5e5e5', fontSize: 13, fontWeight: '800', letterSpacing: 1 },
-  logoAccent: { color: '#007acc' },
-  workspaceName: { color: '#858585', fontSize: 11, marginTop: 1 },
+  logo: { color: '#f0f0f0', fontSize: 14, fontWeight: '700', letterSpacing: 0.2 },
+  logoAccent: { color: '#b7a5ff' },
+  workspaceName: { color: '#a0a0a0', fontSize: 12, marginTop: 1 },
   headerAction: { width: 44, height: 48, alignItems: 'center', justifyContent: 'center' },
   headerActionText: { color: '#cccccc', fontSize: 18 },
-  workbench: { flex: 1, flexDirection: 'row', backgroundColor: '#1e1e1e' },
-  activityRail: { width: 48, alignItems: 'center', paddingTop: 6, paddingBottom: 4, backgroundColor: '#181818', borderRightWidth: 1, borderRightColor: '#2b2b2b' },
-  activityRailSpacer: { flex: 1 },
-  activityButton: { width: 46, height: 56, alignItems: 'center', justifyContent: 'center', borderLeftWidth: 2, borderLeftColor: 'transparent' },
-  activityButtonActive: { borderLeftColor: '#ffffff' },
-  activityIcon: { color: '#858585', fontSize: 19, fontWeight: '500' },
-  activityLabel: { color: '#858585', fontSize: 7, marginTop: 2 },
+  workbench: { flex: 1, backgroundColor: '#212121' },
+  activityRail: { height: 64, flexDirection: 'row', alignItems: 'stretch', paddingHorizontal: 3, backgroundColor: '#212121', borderTopWidth: 1, borderTopColor: '#383838' },
+  activityButton: { flex: 1, minWidth: 48, height: 62, alignItems: 'center', justifyContent: 'center', borderTopWidth: 2, borderTopColor: 'transparent' },
+  activityButtonActive: { borderTopColor: '#d0bcff', backgroundColor: '#2b2b2b' },
+  activityIcon: { color: '#a0a0a0', fontSize: 19, fontWeight: '500' },
+  activityLabel: { color: '#a0a0a0', fontSize: 10, marginTop: 3 },
   activityIconActive: { color: '#ffffff' },
   workbenchMain: { flex: 1, minWidth: 0 },
-  fill: { flex: 1, backgroundColor: '#1e1e1e' },
+  fill: { flex: 1, backgroundColor: '#212121' },
   hidden: { height: 1, width: 1, opacity: 0 },
-  page: { flex: 1, backgroundColor: '#1e1e1e' },
-  morePage: { padding: 14 },
-  title: { color: '#cccccc', fontSize: 16, fontWeight: '600', marginBottom: 12, marginTop: 8 },
-  card: { padding: 12, backgroundColor: '#252526', borderBottomWidth: 1, borderColor: '#333333', marginBottom: 1 },
-  cardTitle: { color: '#cccccc', fontSize: 14, fontWeight: '600' },
+  page: { flex: 1, backgroundColor: '#212121' },
+  pageContent: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 24 },
+  morePage: { padding: 16, paddingBottom: 24 },
+  title: { color: '#eeeeee', fontSize: 19, fontWeight: '600', marginBottom: 14, marginTop: 8 },
+  card: { padding: 16, backgroundColor: '#2a2a2a', borderWidth: 1, borderColor: '#393939', borderRadius: 16, marginBottom: 12 },
+  cardTitle: { color: '#eeeeee', fontSize: 15, fontWeight: '600' },
   deviceCode: { color: '#ffffff', fontSize: 28, fontWeight: '800', letterSpacing: 4, textAlign: 'center', marginTop: 12 },
-  muted: { color: '#858585', marginTop: 4, fontSize: 11 },
+  muted: { color: '#a0a0a0', marginTop: 6, fontSize: 13, lineHeight: 19 },
   row: { paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: '#333333' },
   rowText: { color: '#cccccc', fontSize: 13 },
-  prompt: { minHeight: 140, color: '#cccccc', backgroundColor: '#252526', borderWidth: 1, borderColor: '#3c3c3c', padding: 12, textAlignVertical: 'top' },
-  answer: { marginTop: 12, backgroundColor: '#252526', padding: 14, borderWidth: 1, borderColor: '#3c3c3c' },
-  answerText: { color: '#cccccc', lineHeight: 21 },
-  pluginCard: { backgroundColor: '#252526', borderWidth: 1, borderColor: '#333333', padding: 12, marginBottom: 1 },
-  input: { height: 44, color: '#cccccc', backgroundColor: '#3c3c3c', borderWidth: 1, borderColor: '#555555', paddingHorizontal: 12, marginBottom: 10 },
+  prompt: { minHeight: 132, color: '#eeeeee', backgroundColor: '#2a2a2a', borderWidth: 1, borderColor: '#414141', borderRadius: 18, padding: 16, textAlignVertical: 'top', fontSize: 15 },
+  answer: { marginTop: 12, backgroundColor: '#2a2a2a', padding: 16, borderWidth: 1, borderColor: '#393939', borderRadius: 16 },
+  answerText: { color: '#e2e2e2', lineHeight: 22, fontSize: 14 },
+  pluginCard: { backgroundColor: '#2a2a2a', borderWidth: 1, borderColor: '#393939', borderRadius: 16, padding: 16, marginBottom: 10 },
+  input: { minHeight: 48, color: '#eeeeee', backgroundColor: '#2a2a2a', borderWidth: 1, borderColor: '#414141', borderRadius: 12, paddingHorizontal: 14, marginBottom: 12, fontSize: 15 },
   codeInput: { height: 100, textAlignVertical: 'top', paddingTop: 10, fontFamily: 'monospace' },
   label: { color: '#cccccc', fontSize: 12, marginBottom: 6 },
-  primary: { height: 42, alignItems: 'center', justifyContent: 'center', backgroundColor: '#0e639c', marginTop: 8, paddingHorizontal: 12 },
-  primaryText: { color: 'white', fontWeight: '800' },
-  secondary: { height: 38, alignItems: 'center', justifyContent: 'center', backgroundColor: '#333333', marginTop: 8, paddingHorizontal: 12 },
-  secondaryText: { color: '#cccccc', fontWeight: '600' },
+  primary: { minHeight: 48, alignItems: 'center', justifyContent: 'center', backgroundColor: '#ececec', borderRadius: 24, marginTop: 10, paddingHorizontal: 18 },
+  primaryText: { color: '#202020', fontWeight: '700', fontSize: 14 },
+  secondary: { minHeight: 48, alignItems: 'center', justifyContent: 'center', backgroundColor: '#303030', borderWidth: 1, borderColor: '#414141', borderRadius: 24, marginTop: 10, paddingHorizontal: 16 },
+  secondaryText: { color: '#e2e2e2', fontWeight: '600', fontSize: 14 },
   actionRow: { flexDirection: 'row', gap: 10 },
-  branchStrip: { flexGrow: 0, paddingVertical: 6, backgroundColor: '#252526' },
-  branchChip: { height: 28, justifyContent: 'center', paddingHorizontal: 10, backgroundColor: '#252526', borderWidth: 1, borderColor: '#3c3c3c', marginRight: 5 },
-  activeBranchChip: { backgroundColor: '#094771', borderColor: '#007acc' },
-  branchText: { color: '#cccccc', fontSize: 11 },
+  branchStrip: { flexGrow: 0, paddingVertical: 8, backgroundColor: '#212121' },
+  branchChip: { minHeight: 40, justifyContent: 'center', paddingHorizontal: 14, backgroundColor: '#2a2a2a', borderWidth: 1, borderColor: '#414141', borderRadius: 20, marginRight: 8 },
+  activeBranchChip: { backgroundColor: '#393344', borderColor: '#a98bfa' },
+  branchText: { color: '#dedede', fontSize: 12 },
   activeBranchText: { color: '#ffffff', fontWeight: '800' },
-  terminalPage: { flex: 1, backgroundColor: '#1e1e1e', padding: 10 },
-  terminalHeader: { minHeight: 34, justifyContent: 'center', borderBottomWidth: 1, borderBottomColor: '#333333', marginBottom: 8 },
-  terminalHeaderTitle: { color: '#cccccc', fontSize: 10, fontWeight: '700', letterSpacing: 0.8 },
-  terminalHeaderPath: { color: '#858585', fontSize: 10, marginTop: 2 },
+  terminalPage: { flex: 1, backgroundColor: '#212121', padding: 16 },
+  terminalHeader: { minHeight: 44, justifyContent: 'center', borderBottomWidth: 1, borderBottomColor: '#383838', marginBottom: 10 },
+  terminalHeaderTitle: { color: '#eeeeee', fontSize: 12, fontWeight: '700', letterSpacing: 0.5 },
+  terminalHeaderPath: { color: '#a0a0a0', fontSize: 11, marginTop: 3 },
   terminalOutput: { flex: 1 },
-  terminalLine: { color: '#cccccc', fontFamily: 'monospace', fontSize: 13, lineHeight: 21 },
-  terminalCommand: { color: '#4ec9b0', marginTop: 6 },
-  terminalInputRow: { height: 46, flexDirection: 'row', alignItems: 'center', borderTopWidth: 1, borderTopColor: '#333333' },
-  promptSymbol: { width: 20, color: '#4ec9b0', fontFamily: 'monospace', fontSize: 16, fontWeight: '800' },
-  terminalInput: { flex: 1, color: '#cccccc', fontFamily: 'monospace', fontSize: 13 },
-  toolRow: { minHeight: 68, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 14, marginTop: 8, backgroundColor: '#252526', borderWidth: 1, borderColor: '#333333' },
-  toolIcon: { width: 42, color: '#75beff', fontSize: 21, textAlign: 'center' },
+  terminalLine: { color: '#e0e0e0', fontFamily: 'monospace', fontSize: 14, lineHeight: 23 },
+  terminalCommand: { color: '#c4b5fd', marginTop: 6 },
+  terminalInputRow: { minHeight: 52, flexDirection: 'row', alignItems: 'center', borderTopWidth: 1, borderTopColor: '#383838' },
+  promptSymbol: { width: 24, color: '#c4b5fd', fontFamily: 'monospace', fontSize: 17, fontWeight: '800' },
+  terminalInput: { flex: 1, minHeight: 48, color: '#eeeeee', fontFamily: 'monospace', fontSize: 14 },
+  toolRow: { minHeight: 72, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 14, marginTop: 10, backgroundColor: '#2a2a2a', borderWidth: 1, borderColor: '#393939', borderRadius: 16 },
+  toolIcon: { width: 42, color: '#c4b5fd', fontSize: 21, textAlign: 'center' },
   toolCopy: { flex: 1, paddingVertical: 10, paddingHorizontal: 8 },
-  toolTitle: { color: '#e5e5e5', fontSize: 14, fontWeight: '600' },
-  toolDescription: { color: '#858585', fontSize: 11, marginTop: 3 },
-  toolArrow: { color: '#858585', fontSize: 23, paddingHorizontal: 8 },
-  editorTabs: { height: 40, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: '#252526', borderBottomWidth: 1, borderBottomColor: '#1e1e1e' },
-  editorFileTab: { height: 40, minWidth: 140, maxWidth: '80%', flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, backgroundColor: '#1e1e1e', borderTopWidth: 1, borderTopColor: '#007acc' },
+  toolTitle: { color: '#eeeeee', fontSize: 15, fontWeight: '600' },
+  toolDescription: { color: '#a0a0a0', fontSize: 12, marginTop: 4 },
+  toolArrow: { color: '#a0a0a0', fontSize: 23, paddingHorizontal: 8 },
+  editorTabs: { height: 46, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: '#252525', borderBottomWidth: 1, borderBottomColor: '#383838' },
+  editorFileTab: { height: 46, minWidth: 140, maxWidth: '80%', flexDirection: 'row', alignItems: 'center', paddingHorizontal: 14, backgroundColor: '#212121', borderTopWidth: 2, borderTopColor: '#b7a5ff' },
   fileTypeIcon: { color: '#e5c07b', fontSize: 13, marginRight: 8 },
-  editorFileName: { color: '#cccccc', fontSize: 12, flexShrink: 1 },
+  editorFileName: { color: '#eeeeee', fontSize: 13, flexShrink: 1 },
   editorDirty: { color: '#cccccc', fontSize: 8, marginLeft: 10 },
-  editorTabAction: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
-  editorTabActionText: { color: '#cccccc', fontSize: 20 },
-  breadcrumb: { height: 28, justifyContent: 'center', paddingHorizontal: 12, backgroundColor: '#1e1e1e' },
-  breadcrumbText: { color: '#858585', fontSize: 11 },
-  explorerHeading: { height: 38, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 14 },
-  explorerTitle: { color: '#bbbbbb', fontSize: 11, letterSpacing: 1 },
+  editorTabAction: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
+  editorTabActionText: { color: '#d4d4d4', fontSize: 20 },
+  breadcrumb: { minHeight: 36, justifyContent: 'center', paddingHorizontal: 14, backgroundColor: '#212121' },
+  breadcrumbText: { color: '#a0a0a0', fontSize: 12 },
+  explorerHeading: { height: 46, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 14 },
+  explorerTitle: { color: '#eeeeee', fontSize: 14, letterSpacing: 0.2, fontWeight: '600' },
   explorerActions: { color: '#cccccc', fontSize: 18, paddingHorizontal: 8 },
-  sectionHeading: { minHeight: 34, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 10, backgroundColor: '#252526' },
-  sectionChevron: { width: 18, color: '#cccccc', fontSize: 14 },
-  sectionHeadingText: { flex: 1, color: '#cccccc', fontSize: 10, fontWeight: '700', letterSpacing: 0.4 },
-  openEditorRow: { height: 31, flexDirection: 'row', alignItems: 'center', paddingLeft: 26 },
-  repoRow: { height: 34, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 14 },
-  repoIcon: { color: '#007acc', marginRight: 9 },
-  fileSearch: { height: 36, marginHorizontal: 10, marginVertical: 7, paddingHorizontal: 9, color: '#cccccc', fontSize: 12, backgroundColor: '#3c3c3c', borderWidth: 1, borderColor: '#555555' },
+  sectionHeading: { minHeight: 42, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, backgroundColor: '#2a2a2a', borderRadius: 10, marginVertical: 4 },
+  sectionChevron: { width: 22, color: '#bcbcbc', fontSize: 15 },
+  sectionHeadingText: { flex: 1, color: '#dedede', fontSize: 12, fontWeight: '600', letterSpacing: 0.2 },
+  openEditorRow: { minHeight: 44, flexDirection: 'row', alignItems: 'center', paddingLeft: 14 },
+  repoRow: { minHeight: 48, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 14 },
+  repoIcon: { color: '#b7a5ff', marginRight: 9 },
+  fileSearch: { minHeight: 46, marginHorizontal: 0, marginVertical: 8, paddingHorizontal: 14, color: '#eeeeee', fontSize: 14, backgroundColor: '#2a2a2a', borderWidth: 1, borderColor: '#414141', borderRadius: 12 },
   cloneButton: { minHeight: 38, justifyContent: 'center', paddingHorizontal: 12, backgroundColor: '#0e639c', marginHorizontal: 10, marginVertical: 7 },
   cloneButtonText: { color: '#ffffff', fontSize: 12, fontWeight: '600' },
   gitAction: { flex: 1, paddingHorizontal: 4 },
-  emptyExplorer: { color: '#858585', paddingHorizontal: 14, paddingVertical: 12, fontSize: 12 },
-  fileRow: { height: 31, flexDirection: 'row', alignItems: 'center' },
-  fileName: { color: '#cccccc', fontSize: 12, flexShrink: 1 },
-  statusBar: { height: 23, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 7, backgroundColor: '#007acc' },
-  statusItem: { marginRight: 10 },
-  statusText: { color: '#ffffff', fontSize: 9, marginLeft: 6 },
+  emptyExplorer: { color: '#a0a0a0', paddingHorizontal: 4, paddingVertical: 16, fontSize: 14, lineHeight: 20 },
+  fileRow: { minHeight: 48, flexDirection: 'row', alignItems: 'center' },
+  fileName: { color: '#e0e0e0', fontSize: 14, flexShrink: 1 },
+  statusBar: { height: 26, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 6, backgroundColor: '#303030', borderTopWidth: 1, borderTopColor: '#383838' },
+  statusItem: { minHeight: 26, justifyContent: 'center', marginRight: 10 },
+  statusText: { color: '#d2d2d2', fontSize: 10, marginLeft: 6 },
   statusSpacer: { flex: 1 },
 });
