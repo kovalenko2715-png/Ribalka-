@@ -7,7 +7,9 @@ import * as SecureStore from 'expo-secure-store';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
+  KeyboardAvoidingView,
   Linking,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -23,6 +25,8 @@ type Tab = 'files' | 'editor' | 'preview' | 'ai' | 'source' | 'terminal' | 'plug
 type Repo = { id: number; name: string; full_name: string; private: boolean; default_branch: string };
 type Plugin = { id: string; name: string; description: string; code: string; enabled: boolean };
 type GitFile = { name: string; path: string; type: string; sha?: string };
+type ChatMessage = { id: string; role: 'user' | 'assistant'; content: string };
+type ChatConversation = { id: string; title: string; updatedAt: number; messages: ChatMessage[] };
 
 const GITHUB_OAUTH_CLIENT_ID = 'Ov23liEOawkxg4RxDfDO';
 const GITHUB_DEVICE_CODE_URL = 'https://github.com/login/device/code';
@@ -75,7 +79,7 @@ const RU: Record<string, string> = {
   'AI': 'ИИ',
   'Enter a prompt.': 'Введите запрос.',
   'AI is optional': 'ИИ можно подключить отдельно',
-  'Connect GitHub to browse code. To enable AI, open Settings and choose AI assistant.': 'Чтобы работать с кодом, подключите GitHub. ИИ можно настроить отдельно в разделе «Настройки».',
+  'Connect GitHub to browse code. To enable AI, open Settings and choose AI assistant.': 'Настройте подключение к ИИ-провайдеру в разделе «Настройки», чтобы начать диалог.',
   'No answer': 'Нет ответа',
   'No code block found in the answer.': 'В ответе не найден блок кода.',
   'Enable this plugin first.': 'Сначала включите это расширение.',
@@ -189,7 +193,7 @@ function getErrorMessage(error: unknown): string {
 }
 
 export default function App() {
-  const [tab, setTab] = useState<Tab>('editor');
+  const [tab, setTab] = useState<Tab>('ai');
   const [code, setCode] = useState(SAMPLE_HTML);
   const [repos, setRepos] = useState<Repo[]>([]);
   const [selectedRepo, setSelectedRepo] = useState<Repo | null>(null);
@@ -224,8 +228,11 @@ export default function App() {
   const [showAdvancedServer, setShowAdvancedServer] = useState(false);
   const [collaborationRoom, setCollaborationRoom] = useState('codyx-room');
   const [prompt, setPrompt] = useState('');
-  const [aiAnswer, setAiAnswer] = useState('');
   const [aiLoading, setAiLoading] = useState(false);
+  const [conversations, setConversations] = useState<ChatConversation[]>([]);
+  const [activeConversationId, setActiveConversationId] = useState('');
+  const [chatHistoryVisible, setChatHistoryVisible] = useState(false);
+  const [chatHistoryReady, setChatHistoryReady] = useState(false);
   const [plugins, setPlugins] = useState<Plugin[]>(DEFAULT_PLUGINS);
   const [newPluginName, setNewPluginName] = useState('');
   const [newPluginCode, setNewPluginCode] = useState(`return input.replace(/TODO/g, 'DONE');`);
@@ -235,6 +242,8 @@ export default function App() {
   const collaborationSocket = useRef<WebSocket | null>(null);
   const githubAuthCancelled = useRef(false);
   const suppressCodeBroadcast = useRef(false);
+  const chatListRef = useRef<ScrollView>(null);
+  const activeConversation = conversations.find(conversation => conversation.id === activeConversationId);
 
   useEffect(() => {
     (async () => {
@@ -260,6 +269,28 @@ export default function App() {
       if (storedPlugins) setPlugins(JSON.parse(storedPlugins));
     })();
   }, []);
+
+  useEffect(() => {
+    AsyncStorage.multiGet(['chatConversations', 'activeChatConversationId'])
+      .then(([conversationEntry, activeEntry]) => {
+        const storedConversations = conversationEntry[1] ? JSON.parse(conversationEntry[1]) as ChatConversation[] : [];
+        setConversations(storedConversations);
+        const storedActiveId = activeEntry[1] ?? '';
+        setActiveConversationId(storedConversations.some(conversation => conversation.id === storedActiveId) ? storedActiveId : '');
+        setChatHistoryReady(true);
+      })
+      .catch(error => {
+        Alert.alert('История чатов', getErrorMessage(error));
+      });
+  }, []);
+
+  useEffect(() => {
+    if (!chatHistoryReady) return;
+    AsyncStorage.multiSet([
+      ['chatConversations', JSON.stringify(conversations)],
+      ['activeChatConversationId', activeConversationId],
+    ]).catch(error => Alert.alert('История чатов', getErrorMessage(error)));
+  }, [conversations, activeConversationId, chatHistoryReady]);
 
   useEffect(() => {
     CodyxTerminal.getWorkspaceDirectory().then(async directory => {
@@ -770,17 +801,56 @@ export default function App() {
     }
   }
 
+  function startNewChat() {
+    const id = `chat-${Date.now()}`;
+    setConversations(current => [{ id, title: 'Новый чат', updatedAt: Date.now(), messages: [] }, ...current]);
+    setActiveConversationId(id);
+    setChatHistoryVisible(false);
+    setPrompt('');
+    setTab('ai');
+  }
+
+  function openConversation(conversationId: string) {
+    setActiveConversationId(conversationId);
+    setChatHistoryVisible(false);
+    setTab('ai');
+  }
+
   async function askAI() {
-    if (!prompt.trim()) return Alert.alert(t('AI'), t('Enter a prompt.'));
+    const userPrompt = prompt.trim();
+    if (!userPrompt || aiLoading) return;
     if (!aiKey && !backendToken) {
-      Alert.alert(t('AI is optional'), t('Connect GitHub to browse code. To enable AI, open Settings and choose AI assistant.'));
+      Alert.alert(t('AI is optional'), t('Connect GitHub to browse code. To enable AI, open Settings and choose AI assistant.'), [
+        { text: 'Отмена', style: 'cancel' },
+        { text: 'Настройки', onPress: () => setTab('settings') },
+      ]);
       return;
     }
+
+    const conversationId = activeConversationId || `chat-${Date.now()}`;
+    const existingConversation = conversations.find(conversation => conversation.id === conversationId);
+    const userMessage: ChatMessage = { id: `message-${Date.now()}`, role: 'user', content: userPrompt };
+    const priorMessages = existingConversation?.messages ?? [];
+    const conversation: ChatConversation = existingConversation ?? {
+      id: conversationId,
+      title: userPrompt.slice(0, 48),
+      updatedAt: Date.now(),
+      messages: [],
+    };
+    setActiveConversationId(conversationId);
+    setChatHistoryVisible(false);
+    setPrompt('');
+    setConversations(current => [
+      { ...conversation, title: conversation.messages.length ? conversation.title : userPrompt.slice(0, 48), updatedAt: Date.now(), messages: [...conversation.messages, userMessage] },
+      ...current.filter(item => item.id !== conversationId),
+    ]);
+
     setAiLoading(true);
     try {
       const messages = [
-        { role: 'system', content: 'You are a mobile coding assistant. Improve the supplied code and explain the changes briefly.' },
-        { role: 'user', content: `${prompt}\n\nCurrent code:\n\`\`\`\n${code}\n\`\`\`` },
+        { role: 'system' as const, content: 'You are a helpful coding assistant. Answer in the user’s language. Use the conversation history to understand follow-up questions. The current editor contents are provided with the latest user request; explain changes clearly and provide code when useful.' },
+        ...priorMessages.map(message => ({ role: message.role, content: message.content })),
+        { role: 'user' as const, content: `${userPrompt}\n\nТекущий код редактора (${selectedFile?.name ?? 'index.html'}):\n\`\`\`\n${code}\n\`\`\`` },
       ];
       let response = await fetch(`${backendUrl.replace(/\/$/, '')}/api/ai/chat`, {
         method: 'POST',
@@ -801,7 +871,11 @@ export default function App() {
       }
       const data = await response.json();
       if (!response.ok) throw new Error(data.error?.message ?? `Ошибка ИИ ${response.status}`);
-      setAiAnswer(data.choices?.[0]?.message?.content ?? 'No answer');
+      const answer = data.choices?.[0]?.message?.content;
+      if (typeof answer !== 'string' || !answer.trim()) throw new Error('ИИ вернул пустой ответ.');
+      setConversations(current => current.map(item => item.id === conversationId
+        ? { ...item, updatedAt: Date.now(), messages: [...item.messages, { id: `message-${Date.now()}`, role: 'assistant', content: answer }] }
+        : item));
     } catch (error: any) {
       Alert.alert(t('AI'), error.message);
     } finally {
@@ -809,8 +883,8 @@ export default function App() {
     }
   }
 
-  function applyAIAnswer() {
-    const match = aiAnswer.match(/```(?:[\w+-]*)?\n([\s\S]*?)\n```/);
+  function applyAIAnswer(answer: string) {
+    const match = answer.match(/```(?:[\w+-]*)?\n([\s\S]*?)\n```/);
     if (!match) return Alert.alert(t('AI'), t('No code block found in the answer.'));
     setCode(match[1]);
     setTab('editor');
@@ -958,12 +1032,19 @@ export default function App() {
     <SafeAreaView style={styles.safe}>
       <StatusBar style="light" />
       <View style={styles.header}>
-        <Pressable style={styles.headerMenu} accessibilityRole="button" accessibilityLabel="Открыть проводник" onPress={() => setTab('files')}><Text style={styles.headerMenuText}>☰</Text></Pressable>
+        <Pressable style={styles.headerMenu} accessibilityRole="button" accessibilityLabel="История чатов" onPress={() => {
+          if (tab !== 'ai') {
+            setTab('ai');
+            setChatHistoryVisible(true);
+          } else {
+            setChatHistoryVisible(value => !value);
+          }
+        }}><Text style={styles.headerMenuText}>☰</Text></Pressable>
         <View style={styles.headerTitle}>
-          <Text style={styles.logo}>CODY<Text style={styles.logoAccent}>X</Text></Text>
-          <Text numberOfLines={1} style={styles.workspaceName}>{selectedRepo?.name ?? (githubUsername ? `@${githubUsername}` : t('On this device'))}</Text>
+          <Text style={styles.logo}>CodyX</Text>
+          <Text numberOfLines={1} style={styles.workspaceName}>{tab === 'ai' ? activeConversation?.title ?? 'Новый чат' : selectedRepo?.name ?? (githubUsername ? `@${githubUsername}` : t('On this device'))}</Text>
         </View>
-        <Pressable style={styles.headerAction} accessibilityRole="button" accessibilityLabel="Предпросмотр" onPress={() => setTab('preview')}><Text style={styles.headerActionText}>▶</Text></Pressable>
+        <Pressable style={styles.headerAction} accessibilityRole="button" accessibilityLabel="Новый чат" onPress={startNewChat}><Text style={styles.headerActionText}>＋</Text></Pressable>
         <Pressable style={styles.headerAction} accessibilityRole="button" accessibilityLabel="Другие инструменты" onPress={() => setTab('more')}><Text style={styles.headerActionText}>•••</Text></Pressable>
       </View>
       <View style={styles.workbench}>
@@ -1017,17 +1098,91 @@ export default function App() {
             })}
           </>}
         </ScrollView>}
-        {tab === 'ai' && <ScrollView style={styles.page} contentContainerStyle={styles.pageContent} keyboardShouldPersistTaps="handled">
-          <Text style={styles.title}>{t('AI assistant')}</Text>
-          {!aiKey && !backendToken ? <View style={styles.card}>
-            <Text style={styles.cardTitle}>{t('AI is optional')}</Text>
-            <Text style={styles.muted}>{t('Connect GitHub to browse code. AI can be set up separately whenever you are ready.')}</Text>
-            <Pressable style={styles.secondary} onPress={() => setTab('settings')}><Text style={styles.secondaryText}>{t('AI setup')}</Text></Pressable>
-          </View> : null}
-          <TextInput style={styles.prompt} value={prompt} onChangeText={setPrompt} multiline placeholder={t('Ask to refactor or explain the code...')} placeholderTextColor="#69758c" />
-          <Pressable style={styles.primary} onPress={askAI}><Text style={styles.primaryText}>{aiLoading ? t('Thinking...') : t('Send to AI')}</Text></Pressable>
-          {aiAnswer ? <><View style={styles.answer}><Text style={styles.answerText}>{aiAnswer}</Text></View><Pressable style={styles.primary} onPress={applyAIAnswer}><Text style={styles.primaryText}>{t('Apply first code block')}</Text></Pressable></> : null}
-        </ScrollView>}
+        {tab === 'ai' && <KeyboardAvoidingView style={styles.chatScreen} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+          {chatHistoryVisible ? <ScrollView style={styles.chatHistory} contentContainerStyle={styles.chatHistoryContent}>
+            <Pressable style={styles.newChatButton} onPress={startNewChat}>
+              <Text style={styles.newChatButtonText}>＋  Новый чат</Text>
+            </Pressable>
+            <Text style={styles.historySectionTitle}>Недавние</Text>
+            {conversations.filter(conversation => conversation.messages.length > 0).map(conversation => (
+              <Pressable key={conversation.id} style={[styles.historyRow, conversation.id === activeConversationId && styles.historyRowActive]} onPress={() => openConversation(conversation.id)}>
+                <Text numberOfLines={1} style={styles.historyTitle}>{conversation.title}</Text>
+                <Text numberOfLines={1} style={styles.historyPreview}>{conversation.messages[conversation.messages.length - 1]?.content}</Text>
+              </Pressable>
+            ))}
+            {!conversations.some(conversation => conversation.messages.length > 0) ? <Text style={styles.chatMuted}>История появится после первого диалога.</Text> : null}
+          </ScrollView> : <>
+            <ScrollView
+              ref={chatListRef}
+              style={styles.chatMessagesScroll}
+              contentContainerStyle={styles.chatMessages}
+              keyboardShouldPersistTaps="handled"
+              onContentSizeChange={() => chatListRef.current?.scrollToEnd({ animated: true })}
+            >
+              {activeConversation?.messages.length ? activeConversation.messages.map(message => (
+                <View key={message.id} style={[styles.messageRow, message.role === 'user' ? styles.userMessageRow : styles.assistantMessageRow]}>
+                  <View style={[styles.messageBubble, message.role === 'user' ? styles.userMessageBubble : styles.assistantMessageBubble]}>
+                    <Text selectable style={styles.messageText}>{message.content}</Text>
+                    {message.role === 'assistant' && /```(?:[\w+-]*)?\n[\s\S]*?\n```/.test(message.content) ? (
+                      <Pressable style={styles.applyCodeButton} onPress={() => applyAIAnswer(message.content)}>
+                        <Text style={styles.applyCodeButtonText}>Применить код в редакторе</Text>
+                      </Pressable>
+                    ) : null}
+                  </View>
+                </View>
+              )) : <View style={styles.chatWelcome}>
+                <Text style={styles.chatWelcomeTitle}>Чем займёмся?</Text>
+                <Text style={styles.chatWelcomeSubtitle}>Задай вопрос по коду — CodyX добавит открытый файл в контекст.</Text>
+                <View style={styles.suggestionList}>
+                  {['Объясни открытый файл', 'Найди возможные ошибки', 'Помоги изменить код'].map(suggestion => (
+                    <Pressable key={suggestion} style={styles.suggestionChip} onPress={() => setPrompt(suggestion)}>
+                      <Text style={styles.suggestionText}>{suggestion}</Text>
+                    </Pressable>
+                  ))}
+                </View>
+              </View>}
+              {aiLoading ? <View style={[styles.messageRow, styles.assistantMessageRow]}><View style={[styles.messageBubble, styles.assistantMessageBubble]}><Text style={styles.chatMuted}>Думаю…</Text></View></View> : null}
+            </ScrollView>
+            <View style={styles.chatComposerArea}>
+              {!aiKey && !backendToken ? <Pressable style={styles.aiSetupNotice} onPress={() => setTab('settings')}>
+                <Text style={styles.aiSetupNoticeText}>Подключи ИИ-провайдера в настройках, чтобы начать диалог</Text>
+                <Text style={styles.aiSetupArrow}>›</Text>
+              </Pressable> : null}
+              <View style={styles.contextRow}>
+                <Pressable style={styles.contextChip} accessibilityRole="button" accessibilityLabel="Открыть файл редактора" onPress={() => setTab('editor')}>
+                  <Text style={styles.contextChipText}>◇  {selectedFile?.name ?? 'index.html'}</Text>
+                </Pressable>
+                {selectedRepo ? <Text numberOfLines={1} style={styles.contextRepo}>{selectedRepo.name}</Text> : null}
+              </View>
+              <View style={styles.chatComposer}>
+                <TextInput
+                  style={styles.chatInput}
+                  value={prompt}
+                  onChangeText={setPrompt}
+                  multiline
+                  maxLength={12000}
+                  placeholder="Напиши сообщение…"
+                  placeholderTextColor="#939393"
+                  editable={!aiLoading}
+                  accessibilityLabel="Сообщение для ИИ"
+                />
+                <View style={styles.composerActions}>
+                  <Text style={styles.composerHint}>Код редактора приложен к запросу</Text>
+                  <Pressable
+                    style={[styles.sendButton, (!prompt.trim() || aiLoading) && styles.sendButtonDisabled]}
+                    accessibilityRole="button"
+                    accessibilityLabel="Отправить сообщение"
+                    accessibilityState={{ disabled: !prompt.trim() || aiLoading }}
+                    disabled={!prompt.trim() || aiLoading}
+                    onPress={askAI}
+                  >
+                    <Text style={styles.sendButtonText}>{aiLoading ? '…' : '↑'}</Text>
+                  </Pressable>
+                </View>
+              </View>
+            </View>
+          </>}
+        </KeyboardAvoidingView>}
         {tab === 'source' && <ScrollView style={styles.page} contentContainerStyle={styles.pageContent}>
           <Text style={styles.title}>{t('Source Control')}</Text>
           {selectedRepo && selectedFile && fileSource !== 'local' ? <>
@@ -1082,6 +1237,7 @@ export default function App() {
           {([
             ['preview', '▶', t('Preview'), t('Run the current HTML page')],
             ['ai', '✦', t('AI assistant'), aiKey || backendToken ? t('Ask for help with your code') : t('Optional — configure when ready')],
+            ['source', '⑂', t('Git'), t('Source Control')],
             ['plugins', '▧', t('Plugins'), t('Manage editor add-ons')],
             ['settings', '⚙', t('Account & settings'), githubUsername ? `${t('GitHub connected as @')}${githubUsername}` : t('Connect your GitHub account')],
           ] as const).map(([destination, icon, title, description]) => (
@@ -1146,20 +1302,19 @@ export default function App() {
         </ScrollView>}
         </View>
       </View>
-      <View style={styles.statusBar}>
-        <Pressable style={styles.statusItem} accessibilityRole="button" accessibilityLabel="Ветка Git" onPress={() => setTab('source')}><Text style={styles.statusText}>⑂ {selectedBranch || 'main'}</Text></Pressable>
-        <Text style={styles.statusText}>● 0</Text>
-        <View style={styles.statusSpacer} />
-        <Text style={styles.statusText}>Стр. {code.split('\n').length}, Стлб. 1</Text>
-        <Text style={styles.statusText}>{selectedFile?.name.split('.').pop()?.toUpperCase() ?? 'HTML'}</Text>
-        <Text style={styles.statusText}>UTF-8</Text>
-      </View>
+      {tab === 'editor' ? <View style={styles.statusBar}>
+          <Pressable style={styles.statusItem} accessibilityRole="button" accessibilityLabel="Ветка Git" onPress={() => setTab('source')}><Text style={styles.statusText}>⑂ {selectedBranch || 'main'}</Text></Pressable>
+          <Text style={styles.statusText}>● 0</Text>
+          <View style={styles.statusSpacer} />
+          <Text style={styles.statusText}>Стр. {code.split('\n').length}, Стлб. 1</Text>
+          <Text style={styles.statusText}>{selectedFile?.name.split('.').pop()?.toUpperCase() ?? 'HTML'}</Text>
+          <Text style={styles.statusText}>UTF-8</Text>
+        </View> : null}
       <View style={styles.activityRail}>
         <ActivityButton id="files" label={t('Files')} />
+        <ActivityButton id="ai" label={t('AI')} />
         <ActivityButton id="editor" label={t('Code')} />
         <ActivityButton id="terminal" label={t('Terminal')} />
-        <ActivityButton id="source" label={t('Git')} />
-        <ActivityButton id="ai" label={t('AI')} />
         <ActivityButton id="more" label={t('More')} />
       </View>
     </SafeAreaView>
@@ -1190,6 +1345,49 @@ const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: '#212121' },
   pageContent: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 24 },
   morePage: { padding: 16, paddingBottom: 24 },
+  chatScreen: { flex: 1, backgroundColor: '#212121' },
+  chatHistory: { flex: 1 },
+  chatHistoryContent: { paddingHorizontal: 16, paddingTop: 14, paddingBottom: 24 },
+  newChatButton: { minHeight: 50, justifyContent: 'center', paddingHorizontal: 16, backgroundColor: '#303030', borderWidth: 1, borderColor: '#414141', borderRadius: 16 },
+  newChatButtonText: { color: '#eeeeee', fontSize: 15, fontWeight: '600' },
+  historySectionTitle: { color: '#a0a0a0', fontSize: 12, fontWeight: '600', marginTop: 24, marginBottom: 8, paddingHorizontal: 4 },
+  historyRow: { minHeight: 66, justifyContent: 'center', paddingHorizontal: 14, marginBottom: 4, borderRadius: 14 },
+  historyRowActive: { backgroundColor: '#303030' },
+  historyTitle: { color: '#e8e8e8', fontSize: 14, fontWeight: '600' },
+  historyPreview: { color: '#a0a0a0', fontSize: 12, marginTop: 4 },
+  chatMessagesScroll: { flex: 1 },
+  chatMessages: { flexGrow: 1, paddingHorizontal: 16, paddingTop: 20, paddingBottom: 12 },
+  chatWelcome: { flexGrow: 1, justifyContent: 'center', paddingHorizontal: 8, paddingBottom: 28 },
+  chatWelcomeTitle: { color: '#f0f0f0', fontSize: 28, fontWeight: '600', letterSpacing: -0.5 },
+  chatWelcomeSubtitle: { color: '#a0a0a0', fontSize: 14, lineHeight: 21, marginTop: 10, maxWidth: 320 },
+  suggestionList: { marginTop: 22, gap: 8 },
+  suggestionChip: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 14, backgroundColor: '#292929', borderWidth: 1, borderColor: '#3a3a3a', borderRadius: 14 },
+  suggestionText: { color: '#d8d8d8', fontSize: 13 },
+  messageRow: { width: '100%', marginBottom: 14 },
+  userMessageRow: { alignItems: 'flex-end' },
+  assistantMessageRow: { alignItems: 'flex-start' },
+  messageBubble: { maxWidth: '94%', paddingHorizontal: 15, paddingVertical: 12, borderRadius: 18 },
+  userMessageBubble: { backgroundColor: '#343434', borderBottomRightRadius: 6 },
+  assistantMessageBubble: { backgroundColor: '#292929', borderBottomLeftRadius: 6 },
+  messageText: { color: '#ededed', fontSize: 15, lineHeight: 23 },
+  applyCodeButton: { minHeight: 42, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 14, marginTop: 12, backgroundColor: '#ececec', borderRadius: 21 },
+  applyCodeButtonText: { color: '#202020', fontSize: 13, fontWeight: '700' },
+  chatMuted: { color: '#a0a0a0', fontSize: 13, lineHeight: 19 },
+  chatComposerArea: { paddingHorizontal: 12, paddingTop: 8, paddingBottom: 10 },
+  aiSetupNotice: { minHeight: 48, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 14, marginBottom: 10, backgroundColor: '#302d38', borderWidth: 1, borderColor: '#484051', borderRadius: 14 },
+  aiSetupNoticeText: { flex: 1, color: '#e6def5', fontSize: 12, lineHeight: 17 },
+  aiSetupArrow: { color: '#d0bcff', fontSize: 22, marginLeft: 8 },
+  contextRow: { minHeight: 38, flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 6 },
+  contextChip: { minHeight: 34, justifyContent: 'center', paddingHorizontal: 12, backgroundColor: '#2b2b2b', borderWidth: 1, borderColor: '#3d3d3d', borderRadius: 17 },
+  contextChipText: { color: '#d5d5d5', fontSize: 12 },
+  contextRepo: { flex: 1, color: '#a0a0a0', fontSize: 12 },
+  chatComposer: { paddingHorizontal: 14, paddingTop: 10, paddingBottom: 8, backgroundColor: '#2a2a2a', borderWidth: 1, borderColor: '#414141', borderRadius: 22 },
+  chatInput: { minHeight: 44, maxHeight: 128, paddingTop: 8, paddingBottom: 8, color: '#eeeeee', fontSize: 15, lineHeight: 21, textAlignVertical: 'top' },
+  composerActions: { minHeight: 40, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 4 },
+  composerHint: { flex: 1, color: '#939393', fontSize: 10, marginRight: 8 },
+  sendButton: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center', backgroundColor: '#eeeeee', borderRadius: 20 },
+  sendButtonDisabled: { backgroundColor: '#555555' },
+  sendButtonText: { color: '#202020', fontSize: 24, lineHeight: 28, fontWeight: '700', marginTop: -3 },
   title: { color: '#eeeeee', fontSize: 19, fontWeight: '600', marginBottom: 14, marginTop: 8 },
   card: { padding: 16, backgroundColor: '#2a2a2a', borderWidth: 1, borderColor: '#393939', borderRadius: 16, marginBottom: 12 },
   cardTitle: { color: '#eeeeee', fontSize: 15, fontWeight: '600' },
@@ -1197,7 +1395,6 @@ const styles = StyleSheet.create({
   muted: { color: '#a0a0a0', marginTop: 6, fontSize: 13, lineHeight: 19 },
   row: { paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: '#333333' },
   rowText: { color: '#cccccc', fontSize: 13 },
-  prompt: { minHeight: 132, color: '#eeeeee', backgroundColor: '#2a2a2a', borderWidth: 1, borderColor: '#414141', borderRadius: 18, padding: 16, textAlignVertical: 'top', fontSize: 15 },
   answer: { marginTop: 12, backgroundColor: '#2a2a2a', padding: 16, borderWidth: 1, borderColor: '#393939', borderRadius: 16 },
   answerText: { color: '#e2e2e2', lineHeight: 22, fontSize: 14 },
   pluginCard: { backgroundColor: '#2a2a2a', borderWidth: 1, borderColor: '#393939', borderRadius: 16, padding: 16, marginBottom: 10 },

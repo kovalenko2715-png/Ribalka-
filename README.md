@@ -7,6 +7,7 @@ A native Android workspace for mobile coding with:
 - Branch selection and GitHub commits
 - On-device Android shell (limited; no Node.js, npm, or Git)
 - OpenAI-compatible AI assistant
+- Persistent on-device chat history with the active editor file included in AI requests
 - Apply AI-generated code blocks directly in the editor
 - HTML preview
 - Custom JavaScript plugins
@@ -17,7 +18,7 @@ A native Android workspace for mobile coding with:
 - Branch creation and branch merge through GitHub API
 - Commit history and direct GitHub commits
 - Plugin JSON import
-- Russian-language, touch-first workbench with Codex-inspired dark styling and a bottom navigation bar for Files, Code, Terminal, Git, and AI
+- Russian-language, touch-first chat workspace with conversation history and direct access to Files, Code, Terminal, Git, and settings
 
 ## On-device terminal
 
