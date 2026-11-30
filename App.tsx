@@ -34,20 +34,162 @@ const SAMPLE_HTML = `<!doctype html>
 <style>body{font-family:system-ui;background:#09111f;color:#dfe9ff;padding:24px}
 .card{max-width:680px;margin:auto;padding:24px;border:1px solid #263858;border-radius:16px;background:#111c2e}
 button{background:#7c5cff;color:white;border:0;border-radius:10px;padding:12px 16px}</style></head>
-<body><div class="card"><h1>Mobile IDE</h1><p>HTML preview is working.</p>
-<button onclick="document.querySelector('p').textContent='Hello from preview!'">Run</button></div></body></html>`;
+<body><div class="card"><h1>CodyX</h1><p>Предпросмотр HTML работает.</p>
+<button onclick="document.querySelector('p').textContent='Привет из предпросмотра!'">Запустить</button></div></body></html>`;
 
 const DEFAULT_PLUGINS: Plugin[] = [
-  { id: 'wrap-bold', name: 'Wrap in <strong>', description: 'Wrap selected text in strong tags', enabled: true, code: `return '<strong>' + input + '</strong>';` },
-  { id: 'to-upper', name: 'Uppercase', description: 'Convert text to uppercase', enabled: true, code: `return input.toUpperCase();` },
+  { id: 'wrap-bold', name: 'Обрамить в <strong>', description: 'Обрамить выбранный текст тегом strong', enabled: true, code: `return '<strong>' + input + '</strong>';` },
+  { id: 'to-upper', name: 'В верхний регистр', description: 'Преобразовать текст в верхний регистр', enabled: true, code: `return input.toUpperCase();` },
 ];
+
+const RU: Record<string, string> = {
+  'Saved': 'Сохранено',
+  'Credentials are stored only on this device.': 'Данные хранятся только на этом устройстве.',
+  'Set the CodyX backend access token in Settings.': 'Укажите токен сервера CodyX в настройках.',
+  'Connect GitHub': 'Подключить GitHub',
+  'Sign in with your GitHub account to browse repositories.': 'Войдите в GitHub, чтобы открыть репозитории.',
+  'GitHub': 'GitHub',
+  'Repository': 'Репозиторий',
+  'Clone failed': 'Не удалось клонировать',
+  'Workspace ready': 'Рабочая папка готова',
+  'Open file': 'Открыть файл',
+  'Cannot open file': 'Не удалось открыть файл',
+  'Open local file': 'Открыть локальный файл',
+  'Source Control': 'Контроль версий',
+  'Open a GitHub file first.': 'Сначала откройте файл из GitHub.',
+  'Enter a commit message.': 'Введите сообщение коммита.',
+  'Committed': 'Изменения отправлены',
+  'Commit failed': 'Не удалось отправить изменения',
+  'Saved to workspace': 'Сохранено в рабочую папку',
+  'Saved on device': 'Сохранено на устройстве',
+  'Save failed': 'Не удалось сохранить',
+  'Git': 'Git',
+  'Clone a repository to the CodyX workspace first.': 'Сначала клонируйте репозиторий в CodyX.',
+  'Done': 'Готово',
+  'Git log': 'История Git',
+  'Branch': 'Ветка',
+  'Branch created': 'Ветка создана',
+  'Create branch': 'Создать ветку',
+  'Merged': 'Слияние выполнено',
+  'Merge': 'Слияние',
+  'AI': 'ИИ',
+  'Enter a prompt.': 'Введите запрос.',
+  'AI is optional': 'ИИ можно подключить отдельно',
+  'Connect GitHub to browse code. To enable AI, open Settings and choose AI assistant.': 'Чтобы работать с кодом, подключите GitHub. ИИ можно настроить отдельно в разделе «Настройки».',
+  'No answer': 'Нет ответа',
+  'No code block found in the answer.': 'В ответе не найден блок кода.',
+  'Enable this plugin first.': 'Сначала включите это расширение.',
+  'Plugin': 'Расширение',
+  'Plugin imported': 'Расширение добавлено',
+  'Plugin JSON needs name and code fields.': 'В JSON расширения нужны поля name и code.',
+  'Imported plugin': 'Импортированное расширение',
+  'EXPLORER': 'ПРОВОДНИК',
+  'Connect your GitHub account': 'Подключить аккаунт GitHub',
+  'Browse your repositories without copying access tokens.': 'Открывайте репозитории без ручного копирования токенов.',
+  'Signed in as @': 'Вы вошли как @',
+  'GitHub user': 'пользователь GitHub',
+  'Show my repositories': 'Показать мои репозитории',
+  'OPEN EDITORS': 'ОТКРЫТЫЕ ФАЙЛЫ',
+  'ON THIS DEVICE': 'НА УСТРОЙСТВЕ',
+  'NO FOLDER OPENED': 'ПАПКА НЕ ОТКРЫТА',
+  'Filter files': 'Найти файл',
+  'Open a GitHub repository to see files.': 'Подключите GitHub, чтобы увидеть репозитории.',
+  'Clone to server (requires setup)': 'Клонировать на сервер (нужна настройка)',
+  'AI assistant': 'ИИ-помощник',
+  'Connect GitHub to browse code. AI can be set up separately whenever you are ready.': 'Подключите GitHub для работы с кодом. ИИ можно настроить позже.',
+  'AI setup': 'Настроить ИИ',
+  'Ask to refactor or explain the code...': 'Попросите объяснить или улучшить код…',
+  'Thinking...': 'Думаю…',
+  'Send to AI': 'Спросить ИИ',
+  'Apply first code block': 'Применить первый блок кода',
+  'Commit message': 'Сообщение коммита',
+  'Describe your changes': 'Опишите изменения',
+  'Commit to GitHub': 'Отправить коммит в GitHub',
+  'Branch operations': 'Действия с ветками',
+  'New branch name': 'Название новой ветки',
+  'Create branch from current': 'Создать ветку от текущей',
+  'Branch to merge into current': 'Ветка для слияния в текущую',
+  'Merge branch': 'Слить ветку',
+  'Refresh commit history': 'Обновить историю коммитов',
+  'TERMINAL': 'ТЕРМИНАЛ',
+  'Starting on-device shell…': 'Запуск локального терминала…',
+  'Run local Android shell command': 'Команда локального терминала',
+  'Plugins': 'Расширения',
+  'Create plugin': 'Создать расширение',
+  'Plugin name': 'Название расширения',
+  'Run on editor': 'Запустить в редакторе',
+  'Import plugin JSON': 'Импортировать расширение JSON',
+  'Tools & settings': 'Инструменты и настройки',
+  'Editor, files, terminal and Git are in the bottom bar.': 'Редактор, файлы, терминал и Git — на панели слева.',
+  'Preview': 'Предпросмотр',
+  'Run the current HTML page': 'Запустить текущую HTML-страницу',
+  'Ask for help with your code': 'Помощь с кодом',
+  'Optional — configure when ready': 'Необязательно — настройте позже',
+  'Manage editor add-ons': 'Управление расширениями редактора',
+  'Account & settings': 'Аккаунт и настройки',
+  'Connected as @': 'Подключено: @',
+  'Sign out': 'Выйти',
+  'Sign in once to browse repositories, including private ones. GitHub will show the requested access before you approve it; CodyX stores the session securely on this device.': 'Войдите, чтобы просматривать репозитории, включая закрытые. GitHub покажет запрашиваемые разрешения. Сеанс будет безопасно сохранён на устройстве.',
+  'GitHub account': 'Аккаунт GitHub',
+  'GitHub account connected': 'Аккаунт GitHub подключён',
+  'Waiting for GitHub approval…': 'Ожидаем подтверждения GitHub…',
+  'Continue with GitHub': 'Продолжить через GitHub',
+  'Cancel sign-in': 'Отменить вход',
+  'On GitHub, enter this one-time code:': 'Введите этот одноразовый код на GitHub:',
+  'Advanced': 'Дополнительно',
+  ': use a GitHub token instead': ': использовать токен GitHub',
+  'Personal access token (optional)': 'Персональный токен (необязательно)',
+  'Only if you prefer manual setup': 'Только если хотите настроить вручную',
+  'Hide': 'Скрыть',
+  ' (optional)': ' (необязательно)',
+  'GitHub sign-in connects repositories. AI usage is separate and may require an account or API key from an AI provider.': 'Вход через GitHub открывает репозитории. Для ИИ отдельно может потребоваться аккаунт или API-ключ провайдера.',
+  'AI provider API key': 'API-ключ ИИ-провайдера',
+  'Optional': 'Необязательно',
+  'Provider API address': 'Адрес API провайдера',
+  'Model': 'Модель',
+  ' remote server settings (optional)': ' настройки удалённого сервера',
+  'Backend address': 'Адрес сервера',
+  'Backend password': 'Пароль сервера',
+  'Collaboration room': 'Комната совместной работы',
+  'Save preferences': 'Сохранить настройки',
+  'Import file': 'Импортировать файл',
+  'Export file': 'Экспортировать файл',
+  'Files': 'Файлы',
+  'Code': 'Код',
+  'Terminal': 'Терминал',
+  'More': 'Ещё',
+  'GitHub connected as @': 'GitHub подключён: @',
+  'On this device': 'На устройстве',
+  'workspace': 'папка',
+  'local workspace': 'локальная папка',
+  'GitHub API': 'GitHub API',
+  'Pull': 'Получить',
+  'Push': 'Отправить',
+  'History': 'История',
+  'This file is stored only on this device. Git is not included in the local Android shell yet.': 'Файл хранится только на устройстве. Git пока не включён в локальный терминал Android.',
+  'Open a workspace file from Explorer to enable source control.': 'Откройте файл рабочей папки, чтобы использовать контроль версий.',
+  'Open a repository file or clone a repository to enable Source Control.': 'Откройте файл репозитория, чтобы использовать контроль версий.',
+  'GitHub sign-in needs setup': 'Требуется настройка входа в GitHub',
+  'Create a GitHub OAuth App, then send me its Client ID. It is public and is not a password. Do not send the Client Secret or an access token.': 'Создайте OAuth-приложение GitHub и укажите его Client ID. Он публичный и не является паролем. Не отправляйте Client Secret или токен доступа.',
+  'GitHub sign-in': 'Вход в GitHub',
+  'Plugin error': 'Ошибка расширения',
+  'GitHub sign-in was not completed.': 'Вход в GitHub не завершён.',
+  'GitHub sign-in code expired. Please try again.': 'Срок действия кода истёк. Попробуйте ещё раз.',
+  'The editor, files, terminal, and Git are on the left activity bar.': 'Редактор, файлы, терминал и Git — на панели слева.',
+  'One-time setup: create a GitHub OAuth App and share its public Client ID with me. Never share the Client Secret or an access token.': 'Первичная настройка: создайте OAuth-приложение GitHub и укажите публичный Client ID. Не отправляйте Client Secret или токен.',
+  'Set up an AI provider in Settings, or check the optional remote server connection.': 'Настройте ИИ-провайдера или подключение к удалённому серверу.',
+};
+
+function t(text: string): string {
+  return RU[text] ?? text;
+}
 
 function getErrorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
 export default function App() {
-  const [tab, setTab] = useState<Tab>('files');
+  const [tab, setTab] = useState<Tab>('editor');
   const [code, setCode] = useState(SAMPLE_HTML);
   const [repos, setRepos] = useState<Repo[]>([]);
   const [selectedRepo, setSelectedRepo] = useState<Repo | null>(null);
@@ -135,7 +277,7 @@ export default function App() {
 
   useEffect(() => {
     if (!backendToken || !workspaceMode || !workspaceName) return;
-    refreshWorkspaceFiles().catch(error => Alert.alert('Workspace', error.message));
+    refreshWorkspaceFiles().catch(error => Alert.alert('Рабочая папка', error.message));
   }, [backendToken, workspaceMode, workspaceName]);
 
   useEffect(() => {
@@ -222,15 +364,12 @@ export default function App() {
     else await SecureStore.deleteItemAsync('backendToken');
     await AsyncStorage.multiSet([['aiBase', aiBase], ['aiModel', aiModel]]);
     await AsyncStorage.multiSet([['backendUrl', backendUrl], ['collaborationRoom', collaborationRoom]]);
-    Alert.alert('Saved', 'Credentials are stored only on this device.');
+    Alert.alert(t('Saved'), t('Credentials are stored only on this device.'));
   }
 
   async function signInWithGitHub() {
     if (!GITHUB_OAUTH_CLIENT_ID) {
-      Alert.alert(
-        'GitHub sign-in needs setup',
-        'Create a GitHub OAuth App, then send me its Client ID. It is public and is not a password. Do not send the Client Secret or an access token.'
-      );
+      Alert.alert(t('GitHub sign-in needs setup'), t('Create a GitHub OAuth App, then send me its Client ID. It is public and is not a password. Do not send the Client Secret or an access token.'));
       return;
     }
 
@@ -245,7 +384,7 @@ export default function App() {
       });
       const device = await deviceResponse.json();
       if (!deviceResponse.ok || device.error) {
-        throw new Error(device.error_description || `Could not start GitHub sign-in (${deviceResponse.status}).`);
+        throw new Error(device.error_description || `Не удалось начать вход в GitHub (${deviceResponse.status}).`);
       }
 
       setGithubDeviceCode(device.user_code);
@@ -271,7 +410,7 @@ export default function App() {
           const userResponse = await fetch(`${GITHUB_API_URL}/user`, {
             headers: { Authorization: `Bearer ${tokenData.access_token}`, Accept: 'application/vnd.github+json' },
           });
-          if (!userResponse.ok) throw new Error(`GitHub account check failed (${userResponse.status}).`);
+          if (!userResponse.ok) throw new Error(`Не удалось проверить аккаунт GitHub (${userResponse.status}).`);
           const user = await userResponse.json();
           await SecureStore.setItemAsync('githubToken', tokenData.access_token);
           await AsyncStorage.setItem('githubUsername', user.login);
@@ -287,13 +426,13 @@ export default function App() {
           continue;
         }
         if (tokenData.error) {
-          throw new Error(tokenData.error_description || 'GitHub sign-in was not completed.');
+          throw new Error(tokenData.error_description || t('GitHub sign-in was not completed.'));
         }
       }
-      throw new Error('GitHub sign-in code expired. Please try again.');
+      throw new Error(t('GitHub sign-in code expired. Please try again.'));
     } catch (error) {
       setGithubDeviceCode('');
-      Alert.alert('GitHub sign-in', getErrorMessage(error));
+      Alert.alert(t('GitHub sign-in'), getErrorMessage(error));
     } finally {
       setGithubAuthLoading(false);
     }
@@ -315,7 +454,7 @@ export default function App() {
   }
 
   async function backendRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
-    if (!backendToken) throw new Error('Set the CodyX backend access token in Settings.');
+    if (!backendToken) throw new Error('Укажите пароль удалённого сервера в дополнительных настройках.');
     const response = await fetch(`${backendUrl.replace(/\/$/, '')}${path}`, {
       ...init,
       headers: {
@@ -325,13 +464,13 @@ export default function App() {
       },
     });
     const data = await response.json();
-    if (!response.ok) throw new Error(data.error || `Backend error ${response.status}`);
+    if (!response.ok) throw new Error(data.error || `Ошибка сервера ${response.status}`);
     return data as T;
   }
 
   async function loadRepos(token = githubToken) {
     if (!token) {
-      Alert.alert('Connect GitHub', 'Sign in with your GitHub account to browse repositories.');
+      Alert.alert(t('Connect GitHub'), t('Sign in with your GitHub account to browse repositories.'));
       setTab('settings');
       return;
     }
@@ -339,10 +478,10 @@ export default function App() {
       const response = await fetch(`${GITHUB_API_URL}/user/repos?per_page=100&sort=updated`, {
         headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json' },
       });
-      if (!response.ok) throw new Error(`GitHub error ${response.status}`);
+      if (!response.ok) throw new Error(`Ошибка GitHub ${response.status}`);
       setRepos(await response.json());
     } catch (error: any) {
-      Alert.alert('GitHub', error.message);
+      Alert.alert(t('GitHub'), error.message);
     }
   }
 
@@ -360,8 +499,8 @@ export default function App() {
         fetch(`https://api.github.com/repos/${repo.full_name}/git/trees/${repo.default_branch}?recursive=1`, { headers }),
         fetch(`https://api.github.com/repos/${repo.full_name}/branches?per_page=100`, { headers }),
       ]);
-      if (!contentsResponse.ok) throw new Error(`GitHub error ${contentsResponse.status}`);
-      if (!branchesResponse.ok) throw new Error(`GitHub error ${branchesResponse.status}`);
+      if (!contentsResponse.ok) throw new Error(`Ошибка GitHub ${contentsResponse.status}`);
+      if (!branchesResponse.ok) throw new Error(`Ошибка GitHub ${branchesResponse.status}`);
       const tree = await contentsResponse.json();
       setFiles(tree.tree?.filter((item: any) => item.type === 'blob').map((item: any) => ({
         name: item.path.split('/').pop(),
@@ -371,33 +510,7 @@ export default function App() {
       })) ?? []);
       setBranches(await branchesResponse.json());
     } catch (error: any) {
-      Alert.alert('Repository', error.message);
-    }
-  }
-
-  async function cloneRepoToWorkspace(repo: Repo) {
-    const name = repo.full_name.replace('/', '-').toLowerCase();
-    try {
-      const result = await backendRequest<{ name: string; branch: string }>('/api/git/clone', {
-        method: 'POST',
-        body: JSON.stringify({
-          name,
-          url: `https://github.com/${repo.full_name}.git`,
-          branch: repo.default_branch,
-          githubToken,
-        }),
-      });
-      setWorkspaceName(result.name);
-      setWorkspaceMode(true);
-      setFileSource('server');
-      await AsyncStorage.setItem('workspaceName', result.name);
-      await AsyncStorage.setItem('workspaceRepo', JSON.stringify(repo));
-      setSelectedBranch(result.branch || repo.default_branch);
-      await refreshWorkspaceFiles(result.name);
-      setTab('files');
-      Alert.alert('Workspace ready', `${repo.full_name} cloned to the CodyX server.`);
-    } catch (error: any) {
-      Alert.alert('Clone failed', error.message);
+      Alert.alert(t('Repository'), error.message);
     }
   }
 
@@ -431,7 +544,7 @@ export default function App() {
         setSelectedBranch(branch);
         await refreshWorkspaceFiles();
       } catch (error: any) {
-        Alert.alert('Branch', error.message);
+        Alert.alert(t('Branch'), error.message);
       }
       return;
     }
@@ -440,7 +553,7 @@ export default function App() {
       const response = await fetch(`https://api.github.com/repos/${selectedRepo.full_name}/git/trees/${branch}?recursive=1`, {
         headers: { Authorization: `Bearer ${githubToken}`, Accept: 'application/vnd.github+json' },
       });
-      if (!response.ok) throw new Error(`GitHub error ${response.status}`);
+      if (!response.ok) throw new Error(`Ошибка GitHub ${response.status}`);
       const tree = await response.json();
       setFiles(tree.tree?.filter((item: any) => item.type === 'blob').map((item: any) => ({
         name: item.path.split('/').pop(),
@@ -449,7 +562,7 @@ export default function App() {
         sha: item.sha,
       })) ?? []);
     } catch (error: any) {
-      Alert.alert('Branch', error.message);
+      Alert.alert(t('Branch'), error.message);
     }
   }
 
@@ -463,14 +576,14 @@ export default function App() {
         setCode(result.content);
         setTab('editor');
       } catch (error: any) {
-        Alert.alert('Open file', error.message);
+        Alert.alert(t('Open file'), error.message);
       }
       return;
     }
     const response = await fetch(`https://api.github.com/repos/${selectedRepo.full_name}/contents/${encodeURIComponent(file.path)}?ref=${encodeURIComponent(selectedBranch)}`, {
       headers: { Authorization: `Bearer ${githubToken}`, Accept: 'application/vnd.github.raw+json' },
     });
-    if (!response.ok) return Alert.alert('Cannot open file', `GitHub error ${response.status}`);
+    if (!response.ok) return Alert.alert(t('Cannot open file'), `Ошибка GitHub ${response.status}`);
     setSelectedFile(file);
     setFileSource('github');
     setCode(await response.text());
@@ -485,13 +598,13 @@ export default function App() {
       setCode(content);
       setTab('editor');
     } catch (error) {
-      Alert.alert('Open local file', getErrorMessage(error));
+      Alert.alert(t('Open local file'), getErrorMessage(error));
     }
   }
 
   async function commitToGitHub() {
-    if (!selectedRepo || !selectedFile) return Alert.alert('Source Control', 'Open a GitHub file first.');
-    if (!commitMessage.trim()) return Alert.alert('Source Control', 'Enter a commit message.');
+    if (!selectedRepo || !selectedFile) return Alert.alert(t('Source Control'), t('Open a GitHub file first.'));
+    if (!commitMessage.trim()) return Alert.alert(t('Source Control'), t('Enter a commit message.'));
     try {
       if (workspaceMode && workspaceName) {
         await backendRequest(`/api/workspaces/${encodeURIComponent(workspaceName)}/file`, {
@@ -504,12 +617,12 @@ export default function App() {
         });
         setCommitMessage('');
         await refreshWorkspaceFiles();
-        Alert.alert('Committed', result.stdout || 'Changes committed in workspace.');
+        Alert.alert(t('Committed'), result.stdout || 'Изменения сохранены в рабочей папке.');
         return;
       }
       const headers = { Authorization: `Bearer ${githubToken}`, Accept: 'application/vnd.github+json', 'Content-Type': 'application/json' };
       const fileResponse = await fetch(`https://api.github.com/repos/${selectedRepo.full_name}/contents/${encodeURIComponent(selectedFile.path)}?ref=${encodeURIComponent(selectedBranch)}`, { headers });
-      if (!fileResponse.ok) throw new Error(`Cannot read file SHA: ${fileResponse.status}`);
+      if (!fileResponse.ok) throw new Error(`Не удалось прочитать SHA файла: ${fileResponse.status}`);
       const remoteFile = await fileResponse.json();
       const bytes = new TextEncoder().encode(code);
       let binary = '';
@@ -525,12 +638,12 @@ export default function App() {
         }),
       });
       const data = await response.json();
-      if (!response.ok) throw new Error(data.message ?? `GitHub error ${response.status}`);
+      if (!response.ok) throw new Error(data.message ?? `Ошибка GitHub ${response.status}`);
       setSelectedFile({ ...selectedFile, sha: data.content.sha });
       setCommitMessage('');
-      Alert.alert('Committed', `Updated ${selectedFile.path}`);
+      Alert.alert(t('Committed'), `Обновлён файл ${selectedFile.path}`);
     } catch (error: any) {
-      Alert.alert('Commit failed', error.message);
+      Alert.alert(t('Commit failed'), error.message);
     }
   }
 
@@ -546,14 +659,14 @@ export default function App() {
         await CodyxTerminal.writeFile(path, code);
         setLocalFiles(await CodyxTerminal.listFiles());
       }
-      Alert.alert(fileSource === 'server' ? 'Saved to workspace' : 'Saved on device', path);
+      Alert.alert(fileSource === 'server' ? t('Saved to workspace') : t('Saved on device'), path);
     } catch (error: any) {
-      Alert.alert('Save failed', error.message);
+      Alert.alert(t('Save failed'), error.message);
     }
   }
 
   async function runWorkspaceGit(action: 'pull' | 'push' | 'log') {
-    if (!workspaceName) return Alert.alert('Git', 'Clone a repository to the CodyX workspace first.');
+    if (!workspaceName) return Alert.alert(t('Git'), t('Clone a repository to the CodyX workspace first.'));
     try {
       const result = await backendRequest<{ stdout: string }>('/api/git/action', {
         method: 'POST',
@@ -566,9 +679,9 @@ export default function App() {
         }));
       }
       await refreshWorkspaceFiles();
-      Alert.alert(`Git ${action}`, result.stdout || 'Done');
+      Alert.alert(`Git: ${action === 'pull' ? 'получение' : action === 'push' ? 'отправка' : 'история'}`, result.stdout || t('Done'));
     } catch (error: any) {
-      Alert.alert(`Git ${action} failed`, error.message);
+      Alert.alert(`Ошибка Git ${action}`, error.message);
     }
   }
 
@@ -582,7 +695,7 @@ export default function App() {
       const response = await fetch(`https://api.github.com/repos/${selectedRepo.full_name}/commits?sha=${encodeURIComponent(selectedBranch)}&per_page=30`, {
         headers: { Authorization: `Bearer ${githubToken}`, Accept: 'application/vnd.github+json' },
       });
-      if (!response.ok) throw new Error(`GitHub error ${response.status}`);
+      if (!response.ok) throw new Error(`Ошибка GitHub ${response.status}`);
       const data = await response.json();
       setGitLog(data.map((commit: any) => ({
         sha: commit.sha.slice(0, 7),
@@ -590,7 +703,7 @@ export default function App() {
         author: commit.commit.author?.name ?? 'Unknown',
       })));
     } catch (error: any) {
-      Alert.alert('Git log', error.message);
+      Alert.alert(t('Git log'), error.message);
     }
   }
 
@@ -605,12 +718,12 @@ export default function App() {
         const branch = newBranchName.trim();
         setNewBranchName('');
         await refreshWorkspaceFiles();
-        Alert.alert('Branch created', branch);
+        Alert.alert(t('Branch created'), branch);
         return;
       }
       const headers = { Authorization: `Bearer ${githubToken}`, Accept: 'application/vnd.github+json', 'Content-Type': 'application/json' };
       const branchResponse = await fetch(`https://api.github.com/repos/${selectedRepo.full_name}/git/ref/heads/${encodeURIComponent(selectedBranch)}`, { headers });
-      if (!branchResponse.ok) throw new Error(`Cannot resolve branch: ${branchResponse.status}`);
+      if (!branchResponse.ok) throw new Error(`Не удалось найти ветку: ${branchResponse.status}`);
       const branch = await branchResponse.json();
       const response = await fetch(`https://api.github.com/repos/${selectedRepo.full_name}/git/refs`, {
         method: 'POST',
@@ -618,13 +731,13 @@ export default function App() {
         body: JSON.stringify({ ref: `refs/heads/${newBranchName.trim()}`, sha: branch.object.sha }),
       });
       const data = await response.json();
-      if (!response.ok) throw new Error(data.message ?? `GitHub error ${response.status}`);
+      if (!response.ok) throw new Error(data.message ?? `Ошибка GitHub ${response.status}`);
       setBranches(current => [...current, { name: newBranchName.trim() }]);
       setSelectedBranch(newBranchName.trim());
       setNewBranchName('');
-      Alert.alert('Branch created', data.ref);
+      Alert.alert(t('Branch created'), data.ref);
     } catch (error: any) {
-      Alert.alert('Create branch', error.message);
+      Alert.alert(t('Create branch'), error.message);
     }
   }
 
@@ -639,7 +752,7 @@ export default function App() {
         });
         setMergeBranchName('');
         await refreshWorkspaceFiles();
-        Alert.alert('Merged', result.stdout || `Merged ${head}`);
+        Alert.alert(t('Merged'), result.stdout || `Ветка ${head} слита`);
         return;
       }
       const response = await fetch(`https://api.github.com/repos/${selectedRepo.full_name}/merges`, {
@@ -648,19 +761,19 @@ export default function App() {
         body: JSON.stringify({ base: selectedBranch, head }),
       });
       const data = await response.json();
-      if (!response.ok) throw new Error(data.message ?? `Merge error ${response.status}`);
+      if (!response.ok) throw new Error(data.message ?? `Ошибка слияния ${response.status}`);
       setMergeBranchName('');
       await loadGitLog();
-      Alert.alert('Merged', data.sha ? `Merge commit ${data.sha.slice(0, 7)} created` : 'Merge completed');
+      Alert.alert(t('Merged'), data.sha ? `Создан коммит слияния ${data.sha.slice(0, 7)}` : 'Слияние выполнено');
     } catch (error: any) {
-      Alert.alert('Merge', error.message);
+      Alert.alert(t('Merge'), error.message);
     }
   }
 
   async function askAI() {
-    if (!prompt.trim()) return Alert.alert('AI', 'Enter a prompt.');
+    if (!prompt.trim()) return Alert.alert(t('AI'), t('Enter a prompt.'));
     if (!aiKey && !backendToken) {
-      Alert.alert('AI is optional', 'Connect GitHub to browse code. To enable AI, open Settings and choose AI assistant.');
+      Alert.alert(t('AI is optional'), t('Connect GitHub to browse code. To enable AI, open Settings and choose AI assistant.'));
       return;
     }
     setAiLoading(true);
@@ -687,10 +800,10 @@ export default function App() {
       });
       }
       const data = await response.json();
-      if (!response.ok) throw new Error(data.error?.message ?? `AI error ${response.status}`);
+      if (!response.ok) throw new Error(data.error?.message ?? `Ошибка ИИ ${response.status}`);
       setAiAnswer(data.choices?.[0]?.message?.content ?? 'No answer');
     } catch (error: any) {
-      Alert.alert('AI', error.message);
+      Alert.alert(t('AI'), error.message);
     } finally {
       setAiLoading(false);
     }
@@ -698,7 +811,7 @@ export default function App() {
 
   function applyAIAnswer() {
     const match = aiAnswer.match(/```(?:[\w+-]*)?\n([\s\S]*?)\n```/);
-    if (!match) return Alert.alert('AI', 'No code block found in the answer.');
+    if (!match) return Alert.alert(t('AI'), t('No code block found in the answer.'));
     setCode(match[1]);
     setTab('editor');
   }
@@ -716,7 +829,7 @@ export default function App() {
   }
 
   function runPlugin(plugin: Plugin) {
-    if (!plugin.enabled) return Alert.alert('Plugin', 'Enable this plugin first.');
+    if (!plugin.enabled) return Alert.alert(t('Plugin'), t('Enable this plugin first.'));
     pluginWebView.current?.injectJavaScript(`
       (function(){
         try {
@@ -744,13 +857,13 @@ export default function App() {
     try {
       const source = await FileSystem.readAsStringAsync(result.assets[0].uri);
       const parsed = JSON.parse(source);
-      if (typeof parsed.code !== 'string' || typeof parsed.name !== 'string') throw new Error('Plugin JSON needs name and code fields.');
-      const next = [...plugins, { id: parsed.id || `plugin-${Date.now()}`, name: parsed.name, description: parsed.description || 'Imported plugin', code: parsed.code, enabled: true }];
+      if (typeof parsed.code !== 'string' || typeof parsed.name !== 'string') throw new Error(t('Plugin JSON needs name and code fields.'));
+      const next = [...plugins, { id: parsed.id || `plugin-${Date.now()}`, name: parsed.name, description: parsed.description || t('Imported plugin'), code: parsed.code, enabled: true }];
       setPlugins(next);
       await AsyncStorage.setItem('plugins', JSON.stringify(next));
-      Alert.alert('Plugin imported', parsed.name);
+      Alert.alert(t('Plugin imported'), parsed.name);
     } catch (error: any) {
-      Alert.alert('Plugin import', error.message);
+      Alert.alert('Импорт расширения', error.message);
     }
   }
 
@@ -773,11 +886,11 @@ export default function App() {
     setTerminalHistory(history => [...history, `$ ${command}`]);
 
     if (command === 'help') {
-      setTerminalHistory(history => [...history, 'Android shell opened in the CodyX workspace.', 'Common commands: ls, pwd, cat, mkdir, cp, mv, rm, grep, find, toybox (availability varies by Android version).', 'Node.js, npm and Git are not bundled. Interactive full-screen programs are not supported.']);
+      setTerminalHistory(history => [...history, 'Локальный терминал Android открыт в папке CodyX.', 'Команды: ls, pwd, cat, mkdir, cp, mv, rm, grep, find, toybox (доступность зависит от Android).', 'Node.js, npm и Git не установлены. Полноэкранные интерактивные программы не поддерживаются.']);
       return;
     }
     if (command === 'pwd') {
-      setTerminalHistory(history => [...history, terminalCwd || localWorkspacePath || 'Starting local workspace…']);
+      setTerminalHistory(history => [...history, terminalCwd || localWorkspacePath || 'Запуск локальной папки…']);
       return;
     }
 
@@ -793,9 +906,9 @@ export default function App() {
           else parts.push(part);
         });
         const target = `/${parts.join('/')}`;
-        if (target !== localWorkspacePath && !target.startsWith(`${localWorkspacePath}/`)) throw new Error('You can only access the CodyX workspace.');
+        if (target !== localWorkspacePath && !target.startsWith(`${localWorkspacePath}/`)) throw new Error('Доступ разрешён только внутри папки CodyX.');
         const result = await CodyxTerminal.runCommand(`test -d '${target.replace(/'/g, "'\\''")}'`, terminalCwd || localWorkspacePath);
-        if (result.exitCode !== 0) throw new Error('Directory not found.');
+        if (result.exitCode !== 0) throw new Error('Папка не найдена.');
         setTerminalCwd(target);
         setTerminalHistory(history => [...history, target]);
       } catch (error) {
@@ -807,7 +920,7 @@ export default function App() {
     try {
       const result = await CodyxTerminal.runCommand(command, terminalCwd || localWorkspacePath);
       const output = result.output.trimEnd();
-      const status = result.timedOut ? 'command timed out' : result.exitCode !== 0 ? `exit ${result.exitCode}` : '';
+      const status = result.timedOut ? 'время выполнения команды истекло' : result.exitCode !== 0 ? `код завершения ${result.exitCode}` : '';
       setTerminalHistory(history => [...history, output, ...(status ? [status] : [])].filter(Boolean));
     } catch (error) {
       setTerminalHistory(history => [...history, getErrorMessage(error)]);
@@ -819,21 +932,25 @@ export default function App() {
       const message = JSON.parse(event.nativeEvent.data);
       if (message.type === 'code') setCode(message.value);
       if (message.type === 'plugin') setPluginOutput(String(message.value));
-      if (message.type === 'pluginError') Alert.alert('Plugin error', message.value);
+      if (message.type === 'pluginError') Alert.alert(t('Plugin error'), message.value);
     } catch {}
   }
 
-  function TabButton({ id, label }: { id: Tab; label: string }) {
+  function ActivityButton({ id, label }: { id: Tab; label: string }) {
     const icons: Record<Tab, string> = {
       files: '▤', editor: '</>', preview: '◉', ai: '✦',
       source: '⑂', terminal: '>_', plugins: '▧', settings: '⚙', more: '•••',
     };
+    const compactLabels: Record<Tab, string> = {
+      files: 'Файлы', editor: 'Код', preview: 'Обзор', ai: 'ИИ',
+      source: 'Git', terminal: 'Терм.', plugins: 'Модули', settings: 'Настр.', more: 'Ещё',
+    };
     return <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={() => {
       if (id === 'files' && githubToken) loadRepos();
       setTab(id);
-    }} style={[styles.tab, tab === id && styles.activeTab]}>
-      <Text style={[styles.tabIcon, tab === id && styles.activeTabText]}>{icons[id]}</Text>
-      <Text style={[styles.tabText, tab === id && styles.activeTabText]}>{label}</Text>
+    }} style={[styles.activityButton, tab === id && styles.activityButtonActive]}>
+      <Text style={[styles.activityIcon, tab === id && styles.activityIconActive]}>{icons[id]}</Text>
+      <Text numberOfLines={1} style={[styles.activityLabel, tab === id && styles.activityIconActive]}>{compactLabels[id]}</Text>
     </Pressable>;
   }
 
@@ -841,50 +958,57 @@ export default function App() {
     <SafeAreaView style={styles.safe}>
       <StatusBar style="light" />
       <View style={styles.header}>
-        <Pressable style={styles.headerMenu} accessibilityRole="button" accessibilityLabel="Open files" onPress={() => setTab('files')}><Text style={styles.headerMenuText}>☰</Text></Pressable>
+        <Pressable style={styles.headerMenu} accessibilityRole="button" accessibilityLabel="Открыть проводник" onPress={() => setTab('files')}><Text style={styles.headerMenuText}>☰</Text></Pressable>
         <View style={styles.headerTitle}>
           <Text style={styles.logo}>CODY<Text style={styles.logoAccent}>X</Text></Text>
-          <Text numberOfLines={1} style={styles.workspaceName}>{selectedRepo?.name ?? (githubUsername ? `@${githubUsername}` : 'On this device')}</Text>
+          <Text numberOfLines={1} style={styles.workspaceName}>{selectedRepo?.name ?? (githubUsername ? `@${githubUsername}` : t('On this device'))}</Text>
         </View>
-        <Pressable style={styles.headerAction} accessibilityRole="button" accessibilityLabel="Preview" onPress={() => setTab('preview')}><Text style={styles.headerActionText}>▶</Text></Pressable>
-        <Pressable style={styles.headerAction} accessibilityRole="button" accessibilityLabel="More tools" onPress={() => setTab('more')}><Text style={styles.headerActionText}>•••</Text></Pressable>
+        <Pressable style={styles.headerAction} accessibilityRole="button" accessibilityLabel="Предпросмотр" onPress={() => setTab('preview')}><Text style={styles.headerActionText}>▶</Text></Pressable>
+        <Pressable style={styles.headerAction} accessibilityRole="button" accessibilityLabel="Другие инструменты" onPress={() => setTab('more')}><Text style={styles.headerActionText}>•••</Text></Pressable>
       </View>
-      <View style={styles.body}>
+      <View style={styles.workbench}>
+        <View style={styles.activityRail}>
+          <ActivityButton id="files" label={t('Files')} />
+          <ActivityButton id="editor" label={t('Code')} />
+          <ActivityButton id="source" label={t('Git')} />
+          <ActivityButton id="terminal" label={t('Terminal')} />
+          <View style={styles.activityRailSpacer} />
+          <ActivityButton id="more" label={t('More')} />
+          <ActivityButton id="settings" label={t('Account & settings')} />
+        </View>
+        <View style={styles.workbenchMain}>
         {tab === 'editor' && <>
           <View style={styles.editorTabs}>
             <View style={styles.editorFileTab}><Text style={styles.fileTypeIcon}>{(selectedFile?.name ?? 'index.html').endsWith('.html') ? '◇' : '▤'}</Text><Text numberOfLines={1} style={styles.editorFileName}>{selectedFile?.name ?? 'index.html'}</Text><Text style={styles.editorDirty}>●</Text></View>
             <Pressable style={styles.editorTabAction} onPress={saveWorkspaceFile}><Text style={styles.editorTabActionText}>▣</Text></Pressable>
             <Pressable style={styles.editorTabAction} onPress={() => setTab('source')}><Text style={styles.editorTabActionText}>⑂</Text></Pressable>
           </View>
-          {selectedFile?.path ? <View style={styles.breadcrumb}><Text numberOfLines={1} style={styles.breadcrumbText}>{selectedRepo?.name ?? 'workspace'}  ›  {selectedFile.path.replaceAll('/', '  ›  ')}</Text></View> : null}
+          {selectedFile?.path ? <View style={styles.breadcrumb}><Text numberOfLines={1} style={styles.breadcrumbText}>{selectedRepo?.name ?? t('workspace')}  ›  {selectedFile.path.replaceAll('/', '  ›  ')}</Text></View> : null}
           <WebView ref={editorWebView} source={{ html: editorHtml }} onMessage={onWebMessage} style={styles.fill} originWhitelist={['*']} />
         </>}
         {tab === 'preview' && <WebView source={{ html: code }} style={styles.fill} originWhitelist={['*']} />}
         {tab === 'files' && <ScrollView style={styles.page}>
-          <View style={styles.explorerHeading}><Text style={styles.explorerTitle}>EXPLORER</Text><Text style={styles.explorerActions}>···</Text></View>
+          <View style={styles.explorerHeading}><Text style={styles.explorerTitle}>{t('EXPLORER')}</Text><Text style={styles.explorerActions}>···</Text></View>
           {!githubToken ? <View style={styles.card}>
-            <Text style={styles.cardTitle}>Connect your GitHub account</Text>
-            <Text style={styles.muted}>Browse your repositories without copying access tokens.</Text>
-            <Pressable style={styles.primary} onPress={() => setTab('settings')}><Text style={styles.primaryText}>Connect GitHub</Text></Pressable>
+            <Text style={styles.cardTitle}>{t('Connect your GitHub account')}</Text>
+            <Text style={styles.muted}>{t('Browse your repositories without copying access tokens.')}</Text>
+            <Pressable style={styles.primary} onPress={() => setTab('settings')}><Text style={styles.primaryText}>{t('Connect GitHub')}</Text></Pressable>
           </View> : <View style={styles.card}>
-            <Text style={styles.cardTitle}>Signed in as @{githubUsername || 'GitHub user'}</Text>
-            <Pressable style={styles.primary} onPress={() => { loadRepos(); }}><Text style={styles.primaryText}>Show my repositories</Text></Pressable>
+            <Text style={styles.cardTitle}>{t('Signed in as @')}{githubUsername || t('GitHub user')}</Text>
+            <Pressable style={styles.primary} onPress={() => { loadRepos(); }}><Text style={styles.primaryText}>{t('Show my repositories')}</Text></Pressable>
           </View>}
-          <View style={styles.sectionHeading}><Text style={styles.sectionChevron}>⌄</Text><Text style={styles.sectionHeadingText}>OPEN EDITORS</Text></View>
+          <View style={styles.sectionHeading}><Text style={styles.sectionChevron}>⌄</Text><Text style={styles.sectionHeadingText}>{t('OPEN EDITORS')}</Text></View>
           <Pressable style={styles.openEditorRow} onPress={() => setTab('editor')}><Text style={styles.fileTypeIcon}>◇</Text><Text style={styles.fileName}>{selectedFile?.name ?? 'index.html'}</Text></Pressable>
-          <View style={styles.sectionHeading}><Text style={styles.sectionChevron}>⌄</Text><Text style={styles.sectionHeadingText}>ON THIS DEVICE</Text></View>
+          <View style={styles.sectionHeading}><Text style={styles.sectionChevron}>⌄</Text><Text style={styles.sectionHeadingText}>{t('ON THIS DEVICE')}</Text></View>
           {localFiles.filter(file => file.path.toLowerCase().includes(fileSearch.toLowerCase())).map(file => <Pressable key={`local-${file.path}`} style={styles.fileRow} onPress={() => openLocalFile(file)}>
             <Text style={styles.fileTypeIcon}>◇</Text><Text numberOfLines={1} style={styles.fileName}>{file.path}</Text>
           </Pressable>)}
-          <View style={styles.sectionHeading}><Text style={styles.sectionChevron}>⌄</Text><Text style={styles.sectionHeadingText}>{(workspaceName || selectedRepo?.name || 'NO FOLDER OPENED').toUpperCase()}</Text><Pressable onPress={() => { loadRepos(); }}><Text style={styles.explorerActions}>↻</Text></Pressable></View>
-          <TextInput style={styles.fileSearch} value={fileSearch} onChangeText={setFileSearch} placeholder="Filter files" placeholderTextColor="#858585" autoCapitalize="none" autoCorrect={false} />
-          {!selectedRepo && <Text style={styles.emptyExplorer}>Open a GitHub repository to see files.</Text>}
+          <View style={styles.sectionHeading}><Text style={styles.sectionChevron}>⌄</Text><Text style={styles.sectionHeadingText}>{workspaceName || selectedRepo?.name || t('NO FOLDER OPENED')}</Text><Pressable onPress={() => { loadRepos(); }}><Text style={styles.explorerActions}>↻</Text></Pressable></View>
+          <TextInput style={styles.fileSearch} value={fileSearch} onChangeText={setFileSearch} placeholder={t('Filter files')} placeholderTextColor="#858585" autoCapitalize="none" autoCorrect={false} />
+          {!selectedRepo && <Text style={styles.emptyExplorer}>{t('Open a GitHub repository to see files.')}</Text>}
           {repos.map(repo => <Pressable key={repo.id} style={styles.repoRow} onPress={() => loadRepo(repo)}>
             <Text style={styles.repoIcon}>◉</Text><Text numberOfLines={1} style={styles.fileName}>{repo.full_name}</Text>
           </Pressable>)}
-          {selectedRepo && !workspaceMode && <Pressable style={styles.cloneButton} onPress={() => cloneRepoToWorkspace(selectedRepo)}>
-            <Text style={styles.cloneButtonText}>＋  Clone to server (requires setup)</Text>
-          </Pressable>}
           {selectedRepo && <>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.branchStrip}>
               {branches.map(branch => <Pressable key={branch.name} onPress={() => switchBranch(branch.name)} style={[styles.branchChip, selectedBranch === branch.name && styles.activeBranchChip]}>
@@ -903,72 +1027,72 @@ export default function App() {
           </>}
         </ScrollView>}
         {tab === 'ai' && <ScrollView style={styles.page} keyboardShouldPersistTaps="handled">
-          <Text style={styles.title}>AI assistant</Text>
+          <Text style={styles.title}>{t('AI assistant')}</Text>
           {!aiKey && !backendToken ? <View style={styles.card}>
-            <Text style={styles.cardTitle}>AI is optional</Text>
-            <Text style={styles.muted}>Connect GitHub to browse code. AI can be set up separately whenever you are ready.</Text>
-            <Pressable style={styles.secondary} onPress={() => setTab('settings')}><Text style={styles.secondaryText}>AI setup</Text></Pressable>
+            <Text style={styles.cardTitle}>{t('AI is optional')}</Text>
+            <Text style={styles.muted}>{t('Connect GitHub to browse code. AI can be set up separately whenever you are ready.')}</Text>
+            <Pressable style={styles.secondary} onPress={() => setTab('settings')}><Text style={styles.secondaryText}>{t('AI setup')}</Text></Pressable>
           </View> : null}
-          <TextInput style={styles.prompt} value={prompt} onChangeText={setPrompt} multiline placeholder="Ask to refactor or explain the code..." placeholderTextColor="#69758c" />
-          <Pressable style={styles.primary} onPress={askAI}><Text style={styles.primaryText}>{aiLoading ? 'Thinking...' : 'Send to AI'}</Text></Pressable>
-          {aiAnswer ? <><View style={styles.answer}><Text style={styles.answerText}>{aiAnswer}</Text></View><Pressable style={styles.primary} onPress={applyAIAnswer}><Text style={styles.primaryText}>Apply first code block</Text></Pressable></> : null}
+          <TextInput style={styles.prompt} value={prompt} onChangeText={setPrompt} multiline placeholder={t('Ask to refactor or explain the code...')} placeholderTextColor="#69758c" />
+          <Pressable style={styles.primary} onPress={askAI}><Text style={styles.primaryText}>{aiLoading ? t('Thinking...') : t('Send to AI')}</Text></Pressable>
+          {aiAnswer ? <><View style={styles.answer}><Text style={styles.answerText}>{aiAnswer}</Text></View><Pressable style={styles.primary} onPress={applyAIAnswer}><Text style={styles.primaryText}>{t('Apply first code block')}</Text></Pressable></> : null}
         </ScrollView>}
         {tab === 'source' && <ScrollView style={styles.page}>
-          <Text style={styles.title}>Source Control</Text>
+          <Text style={styles.title}>{t('Source Control')}</Text>
           {selectedRepo && selectedFile && fileSource !== 'local' ? <>
-            <View style={styles.card}><Text style={styles.cardTitle}>{selectedFile.path}</Text><Text style={styles.muted}>{selectedRepo.full_name} · {selectedBranch}{workspaceMode ? ' · local workspace' : ' · GitHub API'}</Text></View>
+            <View style={styles.card}><Text style={styles.cardTitle}>{selectedFile.path}</Text><Text style={styles.muted}>{selectedRepo.full_name} · {selectedBranch}{workspaceMode ? ` · ${t('local workspace')}` : ` · ${t('GitHub API')}`}</Text></View>
             {workspaceMode && <View style={styles.actionRow}>
-              <Pressable style={[styles.secondary, styles.gitAction]} onPress={() => runWorkspaceGit('pull')}><Text style={styles.secondaryText}>↓ Pull</Text></Pressable>
-              <Pressable style={[styles.secondary, styles.gitAction]} onPress={() => runWorkspaceGit('push')}><Text style={styles.secondaryText}>↑ Push</Text></Pressable>
-              <Pressable style={[styles.secondary, styles.gitAction]} onPress={() => runWorkspaceGit('log')}><Text style={styles.secondaryText}>History</Text></Pressable>
+              <Pressable style={[styles.secondary, styles.gitAction]} onPress={() => runWorkspaceGit('pull')}><Text style={styles.secondaryText}>↓ {t('Pull')}</Text></Pressable>
+              <Pressable style={[styles.secondary, styles.gitAction]} onPress={() => runWorkspaceGit('push')}><Text style={styles.secondaryText}>↑ {t('Push')}</Text></Pressable>
+              <Pressable style={[styles.secondary, styles.gitAction]} onPress={() => runWorkspaceGit('log')}><Text style={styles.secondaryText}>{t('History')}</Text></Pressable>
             </View>}
-            <Text style={styles.label}>Commit message</Text>
-            <TextInput style={styles.input} value={commitMessage} onChangeText={setCommitMessage} placeholder="Describe your changes" placeholderTextColor="#69758c" />
-            <Pressable style={styles.primary} onPress={commitToGitHub}><Text style={styles.primaryText}>Commit to GitHub</Text></Pressable>
-            <Text style={styles.title}>Branch operations</Text>
-            <TextInput style={styles.input} value={newBranchName} onChangeText={setNewBranchName} placeholder="New branch name" placeholderTextColor="#69758c" autoCapitalize="none" />
-            <Pressable style={styles.secondary} onPress={createBranch}><Text style={styles.secondaryText}>Create branch from current</Text></Pressable>
-            <TextInput style={styles.input} value={mergeBranchName} onChangeText={setMergeBranchName} placeholder="Branch to merge into current" placeholderTextColor="#69758c" autoCapitalize="none" />
-            <Pressable style={styles.secondary} onPress={() => mergeBranch()}><Text style={styles.secondaryText}>Merge branch</Text></Pressable>
-            <Pressable style={styles.primary} onPress={loadGitLog}><Text style={styles.primaryText}>Refresh commit history</Text></Pressable>
+            <Text style={styles.label}>{t('Commit message')}</Text>
+            <TextInput style={styles.input} value={commitMessage} onChangeText={setCommitMessage} placeholder={t('Describe your changes')} placeholderTextColor="#69758c" />
+            <Pressable style={styles.primary} onPress={commitToGitHub}><Text style={styles.primaryText}>{t('Commit to GitHub')}</Text></Pressable>
+            <Text style={styles.title}>{t('Branch operations')}</Text>
+            <TextInput style={styles.input} value={newBranchName} onChangeText={setNewBranchName} placeholder={t('New branch name')} placeholderTextColor="#69758c" autoCapitalize="none" />
+            <Pressable style={styles.secondary} onPress={createBranch}><Text style={styles.secondaryText}>{t('Create branch from current')}</Text></Pressable>
+            <TextInput style={styles.input} value={mergeBranchName} onChangeText={setMergeBranchName} placeholder={t('Branch to merge into current')} placeholderTextColor="#69758c" autoCapitalize="none" />
+            <Pressable style={styles.secondary} onPress={() => mergeBranch()}><Text style={styles.secondaryText}>{t('Merge branch')}</Text></Pressable>
+            <Pressable style={styles.primary} onPress={loadGitLog}><Text style={styles.primaryText}>{t('Refresh commit history')}</Text></Pressable>
             {gitLog.map(commit => <View key={commit.sha} style={styles.row}><Text style={styles.rowText}>{commit.sha}  {commit.message}</Text><Text style={styles.muted}>{commit.author}</Text></View>)}
-          </> : <View style={styles.answer}><Text style={styles.answerText}>{fileSource === 'local' ? 'This file is stored only on this device. Git is not included in the local Android shell yet.' : workspaceMode ? 'Open a workspace file from Explorer to enable source control.' : 'Open a repository file or clone a repository to enable Source Control.'}</Text></View>}
+          </> : <View style={styles.answer}><Text style={styles.answerText}>{fileSource === 'local' ? t('This file is stored only on this device. Git is not included in the local Android shell yet.') : workspaceMode ? t('Open a workspace file from Explorer to enable source control.') : t('Open a repository file or clone a repository to enable Source Control.')}</Text></View>}
         </ScrollView>}
         {tab === 'terminal' && <View style={styles.terminalPage}>
           <View style={styles.terminalHeader}>
-            <Text style={styles.terminalHeaderTitle}>TERMINAL</Text>
-            <Text numberOfLines={1} style={styles.terminalHeaderPath}>{terminalCwd ? `› ${terminalCwd}` : 'Starting on-device shell…'}</Text>
+            <Text style={styles.terminalHeaderTitle}>{t('TERMINAL')}</Text>
+            <Text numberOfLines={1} style={styles.terminalHeaderPath}>{terminalCwd ? `› ${terminalCwd}` : t('Starting on-device shell…')}</Text>
           </View>
           <ScrollView style={styles.terminalOutput}>
             {terminalHistory.map((line, index) => <Text key={`${index}-${line}`} style={[styles.terminalLine, line.startsWith('$') && styles.terminalCommand]}>{line}</Text>)}
           </ScrollView>
           <View style={styles.terminalInputRow}>
             <Text style={styles.promptSymbol}>$</Text>
-            <TextInput style={styles.terminalInput} value={terminalInput} onChangeText={setTerminalInput} onSubmitEditing={runTerminalCommand} autoCapitalize="none" autoCorrect={false} placeholder="Run local Android shell command" placeholderTextColor="#68758a" />
+            <TextInput style={styles.terminalInput} value={terminalInput} onChangeText={setTerminalInput} onSubmitEditing={runTerminalCommand} autoCapitalize="none" autoCorrect={false} placeholder={t('Run local Android shell command')} placeholderTextColor="#68758a" />
           </View>
         </View>}
         {tab === 'plugins' && <ScrollView style={styles.page}>
-          <Text style={styles.title}>Plugins</Text>
+          <Text style={styles.title}>{t('Plugins')}</Text>
           {plugins.map(plugin => <View key={plugin.id} style={styles.pluginCard}>
             <Pressable onPress={() => togglePlugin(plugin.id)}><Text style={styles.cardTitle}>{plugin.enabled ? '●' : '○'}  {plugin.name}</Text></Pressable>
-            <Text style={styles.muted}>{plugin.description}</Text><Pressable style={styles.secondary} onPress={() => runPlugin(plugin)}><Text style={styles.secondaryText}>Run on editor</Text></Pressable>
+            <Text style={styles.muted}>{plugin.description}</Text><Pressable style={styles.secondary} onPress={() => runPlugin(plugin)}><Text style={styles.secondaryText}>{t('Run on editor')}</Text></Pressable>
           </View>)}
           {pluginOutput ? <View style={styles.answer}><Text style={styles.answerText}>{pluginOutput}</Text></View> : null}
-          <Text style={styles.title}>Create plugin</Text>
-          <TextInput style={styles.input} value={newPluginName} onChangeText={setNewPluginName} placeholder="Plugin name" placeholderTextColor="#69758c" />
+          <Text style={styles.title}>{t('Create plugin')}</Text>
+          <TextInput style={styles.input} value={newPluginName} onChangeText={setNewPluginName} placeholder={t('Plugin name')} placeholderTextColor="#69758c" />
           <TextInput style={[styles.input, styles.codeInput]} value={newPluginCode} onChangeText={setNewPluginCode} multiline autoCapitalize="none" />
-          <Pressable style={styles.primary} onPress={addPlugin}><Text style={styles.primaryText}>Create plugin</Text></Pressable>
-          <Pressable style={styles.secondary} onPress={importPlugin}><Text style={styles.secondaryText}>Import plugin JSON</Text></Pressable>
+          <Pressable style={styles.primary} onPress={addPlugin}><Text style={styles.primaryText}>{t('Create plugin')}</Text></Pressable>
+          <Pressable style={styles.secondary} onPress={importPlugin}><Text style={styles.secondaryText}>{t('Import plugin JSON')}</Text></Pressable>
           <WebView ref={pluginWebView} source={{ html: '<html><body></body></html>' }} onMessage={onWebMessage} style={styles.hidden} />
         </ScrollView>}
         {tab === 'more' && <ScrollView style={styles.page} contentContainerStyle={styles.morePage}>
-          <Text style={styles.title}>Tools & settings</Text>
-          <Text style={styles.muted}>Editor, files, terminal and Git are in the bottom bar.</Text>
+          <Text style={styles.title}>{t('Tools & settings')}</Text>
+          <Text style={styles.muted}>{t('The editor, files, terminal, and Git are on the left activity bar.')}</Text>
           {([
-            ['preview', '▶', 'Preview', 'Run the current HTML page'],
-            ['ai', '✦', 'AI assistant', aiKey || backendToken ? 'Ask for help with your code' : 'Optional — configure when ready'],
-            ['plugins', '▧', 'Plugins', 'Manage editor add-ons'],
-            ['settings', '⚙', 'Account & settings', githubUsername ? `GitHub connected as @${githubUsername}` : 'Connect your GitHub account'],
+            ['preview', '▶', t('Preview'), t('Run the current HTML page')],
+            ['ai', '✦', t('AI assistant'), aiKey || backendToken ? t('Ask for help with your code') : t('Optional — configure when ready')],
+            ['plugins', '▧', t('Plugins'), t('Manage editor add-ons')],
+            ['settings', '⚙', t('Account & settings'), githubUsername ? `${t('GitHub connected as @')}${githubUsername}` : t('Connect your GitHub account')],
           ] as const).map(([destination, icon, title, description]) => (
             <Pressable key={destination} style={styles.toolRow} onPress={() => setTab(destination)}>
               <Text style={styles.toolIcon}>{icon}</Text>
@@ -981,65 +1105,63 @@ export default function App() {
           ))}
         </ScrollView>}
         {tab === 'settings' && <ScrollView style={styles.page}>
-          <Text style={styles.title}>Account & settings</Text>
+          <Text style={styles.title}>{t('Account & settings')}</Text>
           <View style={styles.card}>
             <Text style={styles.cardTitle}>GitHub</Text>
             {githubUsername ? <>
-              <Text style={styles.muted}>Connected as @{githubUsername}</Text>
-              <Pressable style={styles.secondary} onPress={signOutFromGitHub}><Text style={styles.secondaryText}>Sign out</Text></Pressable>
+              <Text style={styles.muted}>{t('Connected as @')}{githubUsername}</Text>
+              <Pressable style={styles.secondary} onPress={signOutFromGitHub}><Text style={styles.secondaryText}>{t('Sign out')}</Text></Pressable>
             </> : <>
-              <Text style={styles.muted}>Sign in once to browse repositories, including private ones. GitHub will show the requested access before you approve it; CodyX stores the session securely on this device.</Text>
+              <Text style={styles.muted}>{t('Sign in once to browse repositories, including private ones. GitHub will show the requested access before you approve it; CodyX stores the session securely on this device.')}</Text>
               <Pressable style={styles.primary} onPress={signInWithGitHub} disabled={githubAuthLoading}>
-                <Text style={styles.primaryText}>{githubAuthLoading ? 'Waiting for GitHub approval…' : 'Continue with GitHub'}</Text>
+                <Text style={styles.primaryText}>{githubAuthLoading ? t('Waiting for GitHub approval…') : t('Continue with GitHub')}</Text>
               </Pressable>
               {githubAuthLoading ? <Pressable style={styles.secondary} onPress={() => {
                 githubAuthCancelled.current = true;
                 setGithubAuthLoading(false);
                 setGithubDeviceCode('');
-              }}><Text style={styles.secondaryText}>Cancel sign-in</Text></Pressable> : null}
+              }}><Text style={styles.secondaryText}>{t('Cancel sign-in')}</Text></Pressable> : null}
               {githubDeviceCode ? <View style={styles.answer}>
-                <Text style={styles.answerText}>On GitHub, enter this one-time code:</Text>
+                <Text style={styles.answerText}>{t('On GitHub, enter this one-time code:')}</Text>
                 <Text selectable style={styles.deviceCode}>{githubDeviceCode}</Text>
               </View> : null}
-              {!GITHUB_OAUTH_CLIENT_ID ? <Text style={styles.muted}>One-time setup: create a GitHub OAuth App and share its public Client ID with me. Never share the Client Secret or an access token.</Text> : null}
+              {!GITHUB_OAUTH_CLIENT_ID ? <Text style={styles.muted}>{t('One-time setup: create a GitHub OAuth App and share its public Client ID with me. Never share the Client Secret or an access token.')}</Text> : null}
             </>}
           </View>
           <Pressable style={styles.secondary} onPress={() => setShowManualGitHubToken(value => !value)}>
-            <Text style={styles.secondaryText}>{showManualGitHubToken ? 'Hide' : 'Advanced'}: use a GitHub token instead</Text>
+            <Text style={styles.secondaryText}>{showManualGitHubToken ? t('Hide') : t('Advanced')}{t(': use a GitHub token instead')}</Text>
           </Pressable>
           {showManualGitHubToken && <>
-            <Text style={styles.label}>Personal access token (optional)</Text>
-            <TextInput style={styles.input} value={githubToken} onChangeText={setGithubToken} secureTextEntry placeholder="Only if you prefer manual setup" placeholderTextColor="#69758c" autoCapitalize="none" />
+            <Text style={styles.label}>{t('Personal access token (optional)')}</Text>
+            <TextInput style={styles.input} value={githubToken} onChangeText={setGithubToken} secureTextEntry placeholder={t('Only if you prefer manual setup')} placeholderTextColor="#69758c" autoCapitalize="none" />
           </>}
           <Pressable style={styles.secondary} onPress={() => setShowAiSettings(value => !value)}>
-            <Text style={styles.secondaryText}>{showAiSettings ? 'Hide' : 'AI assistant'} (optional)</Text>
+            <Text style={styles.secondaryText}>{showAiSettings ? t('Hide') : t('AI assistant')}{t(' (optional)')}</Text>
           </Pressable>
           {showAiSettings && <>
-            <Text style={styles.muted}>GitHub sign-in connects repositories. AI usage is separate and may require an account or API key from an AI provider.</Text>
-            <Text style={styles.label}>AI provider API key</Text><TextInput style={styles.input} value={aiKey} onChangeText={setAiKey} secureTextEntry placeholder="Optional" placeholderTextColor="#69758c" />
-            <Text style={styles.label}>Provider API address</Text><TextInput style={styles.input} value={aiBase} onChangeText={setAiBase} autoCapitalize="none" />
-            <Text style={styles.label}>Model</Text><TextInput style={styles.input} value={aiModel} onChangeText={setAiModel} autoCapitalize="none" />
+            <Text style={styles.muted}>{t('GitHub sign-in connects repositories. AI usage is separate and may require an account or API key from an AI provider.')}</Text>
+            <Text style={styles.label}>{t('AI provider API key')}</Text><TextInput style={styles.input} value={aiKey} onChangeText={setAiKey} secureTextEntry placeholder={t('Optional')} placeholderTextColor="#69758c" />
+            <Text style={styles.label}>{t('Provider API address')}</Text><TextInput style={styles.input} value={aiBase} onChangeText={setAiBase} autoCapitalize="none" />
+            <Text style={styles.label}>{t('Model')}</Text><TextInput style={styles.input} value={aiModel} onChangeText={setAiModel} autoCapitalize="none" />
           </>}
-          <Pressable style={styles.secondary} onPress={() => setShowAdvancedServer(value => !value)}><Text style={styles.secondaryText}>{showAdvancedServer ? 'Hide' : 'Advanced'} remote server settings (optional)</Text></Pressable>
+          <Pressable style={styles.secondary} onPress={() => setShowAdvancedServer(value => !value)}><Text style={styles.secondaryText}>{showAdvancedServer ? t('Hide') : t('Advanced')}{t(' remote server settings (optional)')}</Text></Pressable>
           {showAdvancedServer && <>
-            <Text style={styles.label}>Backend address</Text><TextInput style={styles.input} value={backendUrl} onChangeText={setBackendUrl} autoCapitalize="none" autoCorrect={false} placeholder="http://192.168.1.20:8787" placeholderTextColor="#69758c" />
-            <Text style={styles.label}>Backend password</Text><TextInput style={styles.input} value={backendToken} onChangeText={setBackendToken} secureTextEntry autoCapitalize="none" placeholder="Optional" placeholderTextColor="#69758c" />
-            <Text style={styles.label}>Collaboration room</Text><TextInput style={styles.input} value={collaborationRoom} onChangeText={setCollaborationRoom} autoCapitalize="none" autoCorrect={false} />
+            <Text style={styles.label}>{t('Backend address')}</Text><TextInput style={styles.input} value={backendUrl} onChangeText={setBackendUrl} autoCapitalize="none" autoCorrect={false} placeholder="http://192.168.1.20:8787" placeholderTextColor="#69758c" />
+            <Text style={styles.label}>{t('Backend password')}</Text><TextInput style={styles.input} value={backendToken} onChangeText={setBackendToken} secureTextEntry autoCapitalize="none" placeholder={t('Optional')} placeholderTextColor="#69758c" />
+            <Text style={styles.label}>{t('Collaboration room')}</Text><TextInput style={styles.input} value={collaborationRoom} onChangeText={setCollaborationRoom} autoCapitalize="none" autoCorrect={false} />
           </>}
-          <Pressable style={styles.primary} onPress={saveSecrets}><Text style={styles.primaryText}>Save preferences</Text></Pressable>
-          <View style={styles.actionRow}><Pressable style={styles.secondary} onPress={importFile}><Text style={styles.secondaryText}>Import file</Text></Pressable><Pressable style={styles.secondary} onPress={saveFile}><Text style={styles.secondaryText}>Export file</Text></Pressable></View>
+          <Pressable style={styles.primary} onPress={saveSecrets}><Text style={styles.primaryText}>{t('Save preferences')}</Text></Pressable>
+          <View style={styles.actionRow}><Pressable style={styles.secondary} onPress={importFile}><Text style={styles.secondaryText}>{t('Import file')}</Text></Pressable><Pressable style={styles.secondary} onPress={saveFile}><Text style={styles.secondaryText}>{t('Export file')}</Text></Pressable></View>
         </ScrollView>}
+        </View>
       </View>
       <View style={styles.statusBar}>
-        <Pressable style={styles.statusItem} onPress={() => setTab('source')}><Text style={styles.statusText}>⑂ {selectedBranch || 'main'}</Text></Pressable>
+        <Pressable style={styles.statusItem} accessibilityRole="button" accessibilityLabel="Ветка Git" onPress={() => setTab('source')}><Text style={styles.statusText}>⑂ {selectedBranch || 'main'}</Text></Pressable>
         <Text style={styles.statusText}>● 0</Text>
         <View style={styles.statusSpacer} />
-        <Text style={styles.statusText}>Ln {code.split('\n').length}, Col 1</Text>
+        <Text style={styles.statusText}>Стр. {code.split('\n').length}, Стлб. 1</Text>
         <Text style={styles.statusText}>{selectedFile?.name.split('.').pop()?.toUpperCase() ?? 'HTML'}</Text>
         <Text style={styles.statusText}>UTF-8</Text>
-      </View>
-      <View style={styles.tabs}>
-        <TabButton id="files" label="Files" /><TabButton id="editor" label="Code" /><TabButton id="terminal" label="Terminal" /><TabButton id="source" label="Git" /><TabButton id="more" label="More" />
       </View>
     </SafeAreaView>
   );
@@ -1056,7 +1178,15 @@ const styles = StyleSheet.create({
   workspaceName: { color: '#858585', fontSize: 11, marginTop: 1 },
   headerAction: { width: 44, height: 48, alignItems: 'center', justifyContent: 'center' },
   headerActionText: { color: '#cccccc', fontSize: 18 },
-  body: { flex: 1 },
+  workbench: { flex: 1, flexDirection: 'row', backgroundColor: '#1e1e1e' },
+  activityRail: { width: 48, alignItems: 'center', paddingTop: 6, paddingBottom: 4, backgroundColor: '#181818', borderRightWidth: 1, borderRightColor: '#2b2b2b' },
+  activityRailSpacer: { flex: 1 },
+  activityButton: { width: 46, height: 56, alignItems: 'center', justifyContent: 'center', borderLeftWidth: 2, borderLeftColor: 'transparent' },
+  activityButtonActive: { borderLeftColor: '#ffffff' },
+  activityIcon: { color: '#858585', fontSize: 19, fontWeight: '500' },
+  activityLabel: { color: '#858585', fontSize: 7, marginTop: 2 },
+  activityIconActive: { color: '#ffffff' },
+  workbenchMain: { flex: 1, minWidth: 0 },
   fill: { flex: 1, backgroundColor: '#1e1e1e' },
   hidden: { height: 1, width: 1, opacity: 0 },
   page: { flex: 1, backgroundColor: '#1e1e1e' },
@@ -1095,12 +1225,6 @@ const styles = StyleSheet.create({
   terminalInputRow: { height: 46, flexDirection: 'row', alignItems: 'center', borderTopWidth: 1, borderTopColor: '#333333' },
   promptSymbol: { width: 20, color: '#4ec9b0', fontFamily: 'monospace', fontSize: 16, fontWeight: '800' },
   terminalInput: { flex: 1, color: '#cccccc', fontFamily: 'monospace', fontSize: 13 },
-  tabs: { height: 64, flexDirection: 'row', borderTopWidth: 1, borderTopColor: '#333333', backgroundColor: '#181818', paddingHorizontal: 8 },
-  tab: { flex: 1, minWidth: 48, alignItems: 'center', justifyContent: 'center', marginHorizontal: 3, borderTopWidth: 2, borderTopColor: 'transparent' },
-  activeTab: { borderTopColor: '#007acc', backgroundColor: '#252526' },
-  tabIcon: { color: '#858585', fontSize: 18, fontWeight: '600' },
-  tabText: { color: '#858585', fontSize: 10, marginTop: 3 },
-  activeTabText: { color: '#ffffff' },
   toolRow: { minHeight: 68, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 14, marginTop: 8, backgroundColor: '#252526', borderWidth: 1, borderColor: '#333333' },
   toolIcon: { width: 42, color: '#75beff', fontSize: 21, textAlign: 'center' },
   toolCopy: { flex: 1, paddingVertical: 10, paddingHorizontal: 8 },
