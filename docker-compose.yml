@@ -4,6 +4,7 @@ services:
     ports:
       - "8787:8787"
     environment:
+      CODYX_ACCESS_TOKEN: ${CODYX_ACCESS_TOKEN:-}
       CODYX_AI_KEY: ${CODYX_AI_KEY:-}
       CODYX_AI_BASE: ${CODYX_AI_BASE:-https://api.openai.com/v1}
       CODYX_AI_MODEL: ${CODYX_AI_MODEL:-gpt-4o-mini}

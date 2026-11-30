@@ -27,6 +27,7 @@ npm run server
 The backend provides:
 
 - Real shell command execution inside `/workspace` or a cloned repository
+- Authenticated repository cloning and file read/write for the mobile editor
 - Git clone, status, pull, push, branch, merge, commit and log operations
 - Server-side OpenAI-compatible AI proxy
 - Room-based live collaboration over WebSocket
@@ -34,14 +35,26 @@ The backend provides:
 Configure secrets with environment variables:
 
 ```bash
+export CODYX_ACCESS_TOKEN="$(openssl rand -hex 24)"
 export CODYX_AI_KEY="..."
 npm run server
 ```
 
+The server generates and prints an access token at startup if
+`CODYX_ACCESS_TOKEN` is not set. Enter that token and the server's reachable
+URL in CodyX Settings. On a phone, `localhost` refers to the phone itself;
+use the server computer's LAN address, or a trusted HTTPS endpoint.
+
+Clone a repository from Explorer to create a server-side workspace. Files
+opened from that workspace are edited on the server; Save writes the file,
+and Source Control can commit, pull, push and inspect history. The GitHub
+fine-grained token is used only for the request and is not saved in the clone's
+remote URL.
+
 Docker:
 
 ```bash
-CODYX_AI_KEY="..." docker compose up --build
+CODYX_ACCESS_TOKEN="$(openssl rand -hex 24)" CODYX_AI_KEY="..." docker compose up --build
 ```
 
 Set the CodyX backend URL in the app's Settings tab. The built-in terminal

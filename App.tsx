@@ -20,7 +20,7 @@ import { WebView } from 'react-native-webview';
 type Tab = 'files' | 'editor' | 'preview' | 'ai' | 'source' | 'terminal' | 'plugins' | 'settings';
 type Repo = { id: number; name: string; full_name: string; private: boolean; default_branch: string };
 type Plugin = { id: string; name: string; description: string; code: string; enabled: boolean };
-type GitFile = { name: string; path: string; type: string; sha: string };
+type GitFile = { name: string; path: string; type: string; sha?: string };
 
 const SAMPLE_HTML = `<!doctype html>
 <html><head><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -41,6 +41,8 @@ export default function App() {
   const [repos, setRepos] = useState<Repo[]>([]);
   const [selectedRepo, setSelectedRepo] = useState<Repo | null>(null);
   const [files, setFiles] = useState<GitFile[]>([]);
+  const [workspaceName, setWorkspaceName] = useState('');
+  const [workspaceMode, setWorkspaceMode] = useState(false);
   const [fileSearch, setFileSearch] = useState('');
   const [branches, setBranches] = useState<{ name: string }[]>([]);
   const [selectedBranch, setSelectedBranch] = useState('');
@@ -56,6 +58,7 @@ export default function App() {
   const [aiBase, setAiBase] = useState('https://api.openai.com/v1');
   const [aiModel, setAiModel] = useState('gpt-4o-mini');
   const [backendUrl, setBackendUrl] = useState('http://localhost:8787');
+  const [backendToken, setBackendToken] = useState('');
   const [collaborationRoom, setCollaborationRoom] = useState('codyx-room');
   const [prompt, setPrompt] = useState('');
   const [aiAnswer, setAiAnswer] = useState('');
@@ -76,12 +79,25 @@ export default function App() {
       setAiBase((await AsyncStorage.getItem('aiBase')) ?? 'https://api.openai.com/v1');
       setAiModel((await AsyncStorage.getItem('aiModel')) ?? 'gpt-4o-mini');
       setBackendUrl((await AsyncStorage.getItem('backendUrl')) ?? 'http://localhost:8787');
+      setBackendToken((await SecureStore.getItemAsync('backendToken')) ?? '');
       setCollaborationRoom((await AsyncStorage.getItem('collaborationRoom')) ?? 'codyx-room');
       setCode((await AsyncStorage.getItem('lastCode')) ?? SAMPLE_HTML);
+      const savedWorkspace = await AsyncStorage.getItem('workspaceName');
+      const savedRepo = await AsyncStorage.getItem('workspaceRepo');
+      if (savedWorkspace && savedRepo) {
+        setWorkspaceName(savedWorkspace);
+        setSelectedRepo(JSON.parse(savedRepo));
+        setWorkspaceMode(true);
+      }
       const storedPlugins = await AsyncStorage.getItem('plugins');
       if (storedPlugins) setPlugins(JSON.parse(storedPlugins));
     })();
   }, []);
+
+  useEffect(() => {
+    if (!backendToken || !workspaceMode || !workspaceName) return;
+    refreshWorkspaceFiles().catch(error => Alert.alert('Workspace', error.message));
+  }, [backendToken, workspaceMode, workspaceName]);
 
   useEffect(() => {
     AsyncStorage.setItem('lastCode', code);
@@ -93,7 +109,8 @@ export default function App() {
   }, [code]);
 
   useEffect(() => {
-    const wsUrl = backendUrl.replace(/^http/, 'ws').replace(/\/$/, '') + `/collaboration?room=${encodeURIComponent(collaborationRoom)}`;
+    if (!backendToken) return;
+    const wsUrl = backendUrl.replace(/^http/, 'ws').replace(/\/$/, '') + `/collaboration?room=${encodeURIComponent(collaborationRoom)}&token=${encodeURIComponent(backendToken)}`;
     let socket: WebSocket;
     try {
       socket = new WebSocket(wsUrl);
@@ -112,7 +129,7 @@ export default function App() {
       socket?.close();
       collaborationSocket.current = null;
     };
-  }, [backendUrl, collaborationRoom]);
+  }, [backendUrl, backendToken, collaborationRoom]);
 
   useEffect(() => {
     editorWebView.current?.injectJavaScript(`
@@ -159,10 +176,29 @@ export default function App() {
 
   async function saveSecrets() {
     if (githubToken) await SecureStore.setItemAsync('githubToken', githubToken);
+    else await SecureStore.deleteItemAsync('githubToken');
     if (aiKey) await SecureStore.setItemAsync('aiKey', aiKey);
+    else await SecureStore.deleteItemAsync('aiKey');
+    if (backendToken) await SecureStore.setItemAsync('backendToken', backendToken);
+    else await SecureStore.deleteItemAsync('backendToken');
     await AsyncStorage.multiSet([['aiBase', aiBase], ['aiModel', aiModel]]);
     await AsyncStorage.multiSet([['backendUrl', backendUrl], ['collaborationRoom', collaborationRoom]]);
     Alert.alert('Saved', 'Credentials are stored only on this device.');
+  }
+
+  async function backendRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
+    if (!backendToken) throw new Error('Set the CodyX backend access token in Settings.');
+    const response = await fetch(`${backendUrl.replace(/\/$/, '')}${path}`, {
+      ...init,
+      headers: {
+        Authorization: `Bearer ${backendToken}`,
+        ...(init.body ? { 'Content-Type': 'application/json' } : {}),
+        ...init.headers,
+      },
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || `Backend error ${response.status}`);
+    return data as T;
   }
 
   async function loadRepos() {
@@ -185,6 +221,10 @@ export default function App() {
   async function loadRepo(repo: Repo) {
     setSelectedRepo(repo);
     setSelectedBranch(repo.default_branch);
+    setWorkspaceMode(false);
+    setWorkspaceName('');
+    setSelectedFile(null);
+    await AsyncStorage.multiRemove(['workspaceName', 'workspaceRepo']);
     try {
       const headers = { Authorization: `Bearer ${githubToken}`, Accept: 'application/vnd.github+json' };
       const [contentsResponse, branchesResponse] = await Promise.all([
@@ -206,8 +246,65 @@ export default function App() {
     }
   }
 
+  async function cloneRepoToWorkspace(repo: Repo) {
+    const name = repo.full_name.replace('/', '-').toLowerCase();
+    try {
+      const result = await backendRequest<{ name: string; branch: string }>('/api/git/clone', {
+        method: 'POST',
+        body: JSON.stringify({
+          name,
+          url: `https://github.com/${repo.full_name}.git`,
+          branch: repo.default_branch,
+          githubToken,
+        }),
+      });
+      setWorkspaceName(result.name);
+      setWorkspaceMode(true);
+      await AsyncStorage.setItem('workspaceName', result.name);
+      await AsyncStorage.setItem('workspaceRepo', JSON.stringify(repo));
+      setSelectedBranch(result.branch || repo.default_branch);
+      await refreshWorkspaceFiles(result.name);
+      setTab('files');
+      Alert.alert('Workspace ready', `${repo.full_name} cloned to the CodyX server.`);
+    } catch (error: any) {
+      Alert.alert('Clone failed', error.message);
+    }
+  }
+
+  async function refreshWorkspaceFiles(name = workspaceName) {
+    if (!name) return;
+    const result = await backendRequest<{ files: GitFile[] }>(`/api/workspaces/${encodeURIComponent(name)}/files`);
+    setFiles(result.files);
+    const [status, branchList] = await Promise.all([
+      backendRequest<{ stdout: string }>('/api/git/action', {
+        method: 'POST',
+        body: JSON.stringify({ repo: name, action: 'status' }),
+      }),
+      backendRequest<{ stdout: string }>('/api/git/action', {
+        method: 'POST',
+        body: JSON.stringify({ repo: name, action: 'branch' }),
+      }),
+    ]);
+    const branch = status.stdout.match(/^##\s+([^\s.]+)/m)?.[1];
+    if (branch) setSelectedBranch(branch);
+    setBranches(branchList.stdout.split('\n').map(line => line.replace(/^\*\s*/, '').trim()).filter(line => line && !line.startsWith('remotes/')).map(name => ({ name })));
+  }
+
   async function switchBranch(branch: string) {
     if (!selectedRepo) return;
+    if (workspaceMode && workspaceName) {
+      try {
+        await backendRequest('/api/git/action', {
+          method: 'POST',
+          body: JSON.stringify({ repo: workspaceName, action: 'checkout', args: [branch] }),
+        });
+        setSelectedBranch(branch);
+        await refreshWorkspaceFiles();
+      } catch (error: any) {
+        Alert.alert('Branch', error.message);
+      }
+      return;
+    }
     setSelectedBranch(branch);
     try {
       const response = await fetch(`https://api.github.com/repos/${selectedRepo.full_name}/git/trees/${branch}?recursive=1`, {
@@ -228,6 +325,17 @@ export default function App() {
 
   async function openGitHubFile(file: GitFile) {
     if (!selectedRepo) return;
+    if (workspaceMode && workspaceName) {
+      try {
+        const result = await backendRequest<{ content: string }>(`/api/workspaces/${encodeURIComponent(workspaceName)}/file?path=${encodeURIComponent(file.path)}`);
+        setSelectedFile(file);
+        setCode(result.content);
+        setTab('editor');
+      } catch (error: any) {
+        Alert.alert('Open file', error.message);
+      }
+      return;
+    }
     const response = await fetch(`https://api.github.com/repos/${selectedRepo.full_name}/contents/${encodeURIComponent(file.path)}?ref=${encodeURIComponent(selectedBranch)}`, {
       headers: { Authorization: `Bearer ${githubToken}`, Accept: 'application/vnd.github.raw+json' },
     });
@@ -241,6 +349,20 @@ export default function App() {
     if (!selectedRepo || !selectedFile) return Alert.alert('Source Control', 'Open a GitHub file first.');
     if (!commitMessage.trim()) return Alert.alert('Source Control', 'Enter a commit message.');
     try {
+      if (workspaceMode && workspaceName) {
+        await backendRequest(`/api/workspaces/${encodeURIComponent(workspaceName)}/file`, {
+          method: 'PUT',
+          body: JSON.stringify({ path: selectedFile.path, content: code }),
+        });
+        const result = await backendRequest<{ stdout: string }>('/api/git/action', {
+          method: 'POST',
+          body: JSON.stringify({ repo: workspaceName, action: 'commit', message: commitMessage, githubToken }),
+        });
+        setCommitMessage('');
+        await refreshWorkspaceFiles();
+        Alert.alert('Committed', result.stdout || 'Changes committed in workspace.');
+        return;
+      }
       const headers = { Authorization: `Bearer ${githubToken}`, Accept: 'application/vnd.github+json', 'Content-Type': 'application/json' };
       const fileResponse = await fetch(`https://api.github.com/repos/${selectedRepo.full_name}/contents/${encodeURIComponent(selectedFile.path)}?ref=${encodeURIComponent(selectedBranch)}`, { headers });
       if (!fileResponse.ok) throw new Error(`Cannot read file SHA: ${fileResponse.status}`);
@@ -268,8 +390,48 @@ export default function App() {
     }
   }
 
+  async function saveWorkspaceFile() {
+    if (!workspaceMode || !workspaceName || !selectedFile) {
+      Alert.alert('Save file', 'Clone a repository to the CodyX workspace and open a file first.');
+      return;
+    }
+    try {
+      await backendRequest(`/api/workspaces/${encodeURIComponent(workspaceName)}/file`, {
+        method: 'PUT',
+        body: JSON.stringify({ path: selectedFile.path, content: code }),
+      });
+      Alert.alert('Saved', selectedFile.path);
+    } catch (error: any) {
+      Alert.alert('Save failed', error.message);
+    }
+  }
+
+  async function runWorkspaceGit(action: 'pull' | 'push' | 'log') {
+    if (!workspaceName) return Alert.alert('Git', 'Clone a repository to the CodyX workspace first.');
+    try {
+      const result = await backendRequest<{ stdout: string }>('/api/git/action', {
+        method: 'POST',
+        body: JSON.stringify({ repo: workspaceName, action, githubToken }),
+      });
+      if (action === 'log') {
+        setGitLog(result.stdout.split('\n').filter(Boolean).map(line => {
+          const [sha, ...message] = line.trim().split(/\s+/);
+          return { sha, message: message.join(' '), author: '' };
+        }));
+      }
+      await refreshWorkspaceFiles();
+      Alert.alert(`Git ${action}`, result.stdout || 'Done');
+    } catch (error: any) {
+      Alert.alert(`Git ${action} failed`, error.message);
+    }
+  }
+
   async function loadGitLog() {
     if (!selectedRepo) return;
+    if (workspaceMode && workspaceName) {
+      await runWorkspaceGit('log');
+      return;
+    }
     try {
       const response = await fetch(`https://api.github.com/repos/${selectedRepo.full_name}/commits?sha=${encodeURIComponent(selectedBranch)}&per_page=30`, {
         headers: { Authorization: `Bearer ${githubToken}`, Accept: 'application/vnd.github+json' },
@@ -289,6 +451,17 @@ export default function App() {
   async function createBranch() {
     if (!selectedRepo || !newBranchName.trim()) return;
     try {
+      if (workspaceMode && workspaceName) {
+        await backendRequest('/api/git/action', {
+          method: 'POST',
+          body: JSON.stringify({ repo: workspaceName, action: 'createBranch', args: [newBranchName.trim()] }),
+        });
+        const branch = newBranchName.trim();
+        setNewBranchName('');
+        await refreshWorkspaceFiles();
+        Alert.alert('Branch created', branch);
+        return;
+      }
       const headers = { Authorization: `Bearer ${githubToken}`, Accept: 'application/vnd.github+json', 'Content-Type': 'application/json' };
       const branchResponse = await fetch(`https://api.github.com/repos/${selectedRepo.full_name}/git/ref/heads/${encodeURIComponent(selectedBranch)}`, { headers });
       if (!branchResponse.ok) throw new Error(`Cannot resolve branch: ${branchResponse.status}`);
@@ -313,6 +486,16 @@ export default function App() {
     const head = (headOverride ?? mergeBranchName).trim();
     if (!selectedRepo || !head) return;
     try {
+      if (workspaceMode && workspaceName) {
+        const result = await backendRequest<{ stdout: string }>('/api/git/action', {
+          method: 'POST',
+          body: JSON.stringify({ repo: workspaceName, action: 'merge', args: [head] }),
+        });
+        setMergeBranchName('');
+        await refreshWorkspaceFiles();
+        Alert.alert('Merged', result.stdout || `Merged ${head}`);
+        return;
+      }
       const response = await fetch(`https://api.github.com/repos/${selectedRepo.full_name}/merges`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${githubToken}`, Accept: 'application/vnd.github+json', 'Content-Type': 'application/json' },
@@ -338,7 +521,7 @@ export default function App() {
       ];
       let response = await fetch(`${backendUrl.replace(/\/$/, '')}/api/ai/chat`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${backendToken}` },
         body: JSON.stringify({ model: aiModel, messages }),
       }).catch(() => null);
 
@@ -434,8 +617,8 @@ export default function App() {
       try {
         const response = await fetch(`${backendUrl.replace(/\/$/, '')}/api/terminal`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ command, repo: selectedRepo?.name }),
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${backendToken}` },
+          body: JSON.stringify({ command, repo: workspaceName || undefined }),
         });
         const data = await response.json();
         if (!response.ok) throw new Error(data.error || `Terminal error ${response.status}`);
@@ -535,7 +718,8 @@ export default function App() {
         {tab === 'editor' && <>
           <View style={styles.editorTabs}>
             <View style={styles.editorFileTab}><Text style={styles.fileTypeIcon}>{(selectedFile?.name ?? 'index.html').endsWith('.html') ? '◇' : '▤'}</Text><Text numberOfLines={1} style={styles.editorFileName}>{selectedFile?.name ?? 'index.html'}</Text><Text style={styles.editorDirty}>●</Text></View>
-            <Pressable style={styles.editorTabAction} onPress={() => setTab('source')}><Text style={styles.editorTabActionText}>⋯</Text></Pressable>
+            <Pressable style={styles.editorTabAction} onPress={saveWorkspaceFile}><Text style={styles.editorTabActionText}>▣</Text></Pressable>
+            <Pressable style={styles.editorTabAction} onPress={() => setTab('source')}><Text style={styles.editorTabActionText}>⑂</Text></Pressable>
           </View>
           {selectedFile?.path ? <View style={styles.breadcrumb}><Text numberOfLines={1} style={styles.breadcrumbText}>{selectedRepo?.name ?? 'workspace'}  ›  {selectedFile.path.replaceAll('/', '  ›  ')}</Text></View> : null}
           <WebView ref={editorWebView} source={{ html: editorHtml }} onMessage={onWebMessage} style={styles.fill} originWhitelist={['*']} />
@@ -545,12 +729,15 @@ export default function App() {
           <View style={styles.explorerHeading}><Text style={styles.explorerTitle}>EXPLORER</Text><Text style={styles.explorerActions}>···</Text></View>
           <View style={styles.sectionHeading}><Text style={styles.sectionChevron}>⌄</Text><Text style={styles.sectionHeadingText}>OPEN EDITORS</Text></View>
           <Pressable style={styles.openEditorRow} onPress={() => setTab('editor')}><Text style={styles.fileTypeIcon}>◇</Text><Text style={styles.fileName}>{selectedFile?.name ?? 'index.html'}</Text></Pressable>
-          <View style={styles.sectionHeading}><Text style={styles.sectionChevron}>⌄</Text><Text style={styles.sectionHeadingText}>{(selectedRepo?.name ?? 'NO FOLDER OPENED').toUpperCase()}</Text><Pressable onPress={loadRepos}><Text style={styles.explorerActions}>↻</Text></Pressable></View>
+          <View style={styles.sectionHeading}><Text style={styles.sectionChevron}>⌄</Text><Text style={styles.sectionHeadingText}>{(workspaceName || selectedRepo?.name || 'NO FOLDER OPENED').toUpperCase()}</Text><Pressable onPress={loadRepos}><Text style={styles.explorerActions}>↻</Text></Pressable></View>
           <TextInput style={styles.fileSearch} value={fileSearch} onChangeText={setFileSearch} placeholder="Filter files" placeholderTextColor="#858585" autoCapitalize="none" autoCorrect={false} />
           {!selectedRepo && <Text style={styles.emptyExplorer}>Open a GitHub repository to see files.</Text>}
           {repos.map(repo => <Pressable key={repo.id} style={styles.repoRow} onPress={() => loadRepo(repo)}>
             <Text style={styles.repoIcon}>◉</Text><Text numberOfLines={1} style={styles.fileName}>{repo.full_name}</Text>
           </Pressable>)}
+          {selectedRepo && !workspaceMode && <Pressable style={styles.cloneButton} onPress={() => cloneRepoToWorkspace(selectedRepo)}>
+            <Text style={styles.cloneButtonText}>＋  Clone {selectedRepo.name} to CodyX workspace</Text>
+          </Pressable>}
           {selectedRepo && <>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.branchStrip}>
               {branches.map(branch => <Pressable key={branch.name} onPress={() => switchBranch(branch.name)} style={[styles.branchChip, selectedBranch === branch.name && styles.activeBranchChip]}>
@@ -577,7 +764,12 @@ export default function App() {
         {tab === 'source' && <ScrollView style={styles.page}>
           <Text style={styles.title}>Source Control</Text>
           {selectedRepo && selectedFile ? <>
-            <View style={styles.card}><Text style={styles.cardTitle}>{selectedFile.path}</Text><Text style={styles.muted}>{selectedRepo.full_name} · {selectedBranch}</Text></View>
+            <View style={styles.card}><Text style={styles.cardTitle}>{selectedFile.path}</Text><Text style={styles.muted}>{selectedRepo.full_name} · {selectedBranch}{workspaceMode ? ' · local workspace' : ' · GitHub API'}</Text></View>
+            {workspaceMode && <View style={styles.actionRow}>
+              <Pressable style={[styles.secondary, styles.gitAction]} onPress={() => runWorkspaceGit('pull')}><Text style={styles.secondaryText}>↓ Pull</Text></Pressable>
+              <Pressable style={[styles.secondary, styles.gitAction]} onPress={() => runWorkspaceGit('push')}><Text style={styles.secondaryText}>↑ Push</Text></Pressable>
+              <Pressable style={[styles.secondary, styles.gitAction]} onPress={() => runWorkspaceGit('log')}><Text style={styles.secondaryText}>History</Text></Pressable>
+            </View>}
             <Text style={styles.label}>Commit message</Text>
             <TextInput style={styles.input} value={commitMessage} onChangeText={setCommitMessage} placeholder="Describe your changes" placeholderTextColor="#69758c" />
             <Pressable style={styles.primary} onPress={commitToGitHub}><Text style={styles.primaryText}>Commit to GitHub</Text></Pressable>
@@ -588,7 +780,7 @@ export default function App() {
             <Pressable style={styles.secondary} onPress={() => mergeBranch()}><Text style={styles.secondaryText}>Merge branch</Text></Pressable>
             <Pressable style={styles.primary} onPress={loadGitLog}><Text style={styles.primaryText}>Refresh commit history</Text></Pressable>
             {gitLog.map(commit => <View key={commit.sha} style={styles.row}><Text style={styles.rowText}>{commit.sha}  {commit.message}</Text><Text style={styles.muted}>{commit.author}</Text></View>)}
-          </> : <View style={styles.answer}><Text style={styles.answerText}>Open a repository file from Files to enable source control.</Text></View>}
+          </> : <View style={styles.answer}><Text style={styles.answerText}>{workspaceMode ? 'Open a workspace file from Explorer to enable source control.' : 'Open a repository file or clone a repository to the CodyX workspace.'}</Text></View>}
         </ScrollView>}
         {tab === 'terminal' && <View style={styles.terminalPage}>
           <ScrollView style={styles.terminalOutput}>
@@ -620,6 +812,7 @@ export default function App() {
           <Text style={styles.label}>Base URL</Text><TextInput style={styles.input} value={aiBase} onChangeText={setAiBase} autoCapitalize="none" />
           <Text style={styles.label}>Model</Text><TextInput style={styles.input} value={aiModel} onChangeText={setAiModel} autoCapitalize="none" />
           <Text style={styles.label}>CodyX backend URL</Text><TextInput style={styles.input} value={backendUrl} onChangeText={setBackendUrl} autoCapitalize="none" autoCorrect={false} placeholder="http://192.168.1.20:8787" placeholderTextColor="#69758c" />
+          <Text style={styles.label}>CodyX backend access token</Text><TextInput style={styles.input} value={backendToken} onChangeText={setBackendToken} secureTextEntry autoCapitalize="none" placeholder="Copy from server startup log" placeholderTextColor="#69758c" />
           <Text style={styles.label}>Collaboration room</Text><TextInput style={styles.input} value={collaborationRoom} onChangeText={setCollaborationRoom} autoCapitalize="none" autoCorrect={false} />
           <Pressable style={styles.primary} onPress={saveSecrets}><Text style={styles.primaryText}>Save settings</Text></Pressable>
           <View style={styles.actionRow}><Pressable style={styles.secondary} onPress={importFile}><Text style={styles.secondaryText}>Import file</Text></Pressable><Pressable style={styles.secondary} onPress={saveFile}><Text style={styles.secondaryText}>Export file</Text></Pressable></View>
@@ -710,6 +903,9 @@ const styles = StyleSheet.create({
   repoRow: { height: 34, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 14 },
   repoIcon: { color: '#007acc', marginRight: 9 },
   fileSearch: { height: 36, marginHorizontal: 10, marginVertical: 7, paddingHorizontal: 9, color: '#cccccc', fontSize: 12, backgroundColor: '#3c3c3c', borderWidth: 1, borderColor: '#555555' },
+  cloneButton: { minHeight: 38, justifyContent: 'center', paddingHorizontal: 12, backgroundColor: '#0e639c', marginHorizontal: 10, marginVertical: 7 },
+  cloneButtonText: { color: '#ffffff', fontSize: 12, fontWeight: '600' },
+  gitAction: { flex: 1, paddingHorizontal: 4 },
   emptyExplorer: { color: '#858585', paddingHorizontal: 14, paddingVertical: 12, fontSize: 12 },
   fileRow: { height: 31, flexDirection: 'row', alignItems: 'center' },
   fileName: { color: '#cccccc', fontSize: 12, flexShrink: 1 },

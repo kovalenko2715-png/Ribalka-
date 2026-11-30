@@ -9,7 +9,9 @@ COPY server.js ./
 
 ENV PORT=8787
 ENV CODYX_WORKSPACE=/workspace
+RUN mkdir -p /workspace && chown node:node /workspace
 VOLUME ["/workspace"]
 EXPOSE 8787
 
+USER node
 CMD ["node", "server.js"]
