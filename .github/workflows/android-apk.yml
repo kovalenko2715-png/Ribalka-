@@ -34,8 +34,8 @@ jobs:
           "${SDK_MANAGER}" "platform-tools" "platforms;android-36" "build-tools;36.0.0"
       - run: npm ci
       - run: npx expo prebuild --platform android --no-install
-      - run: cd android && ./gradlew assembleDebug
+      - run: cd android && ./gradlew assembleRelease
       - uses: actions/upload-artifact@v4
         with:
           name: CodyX-APK
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: android/app/build/outputs/apk/release/app-release.apk

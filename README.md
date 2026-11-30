@@ -57,7 +57,7 @@ npx expo export --platform web
 
 ## Android build
 
-Push to GitHub and run the **Build Android APK** workflow from the Actions tab. Download the APK artifact named `CodyX-APK`.
+Push to GitHub and run the **Build Android APK** workflow from the Actions tab. It builds a release variant with the JavaScript bundle embedded, signed using the generated debug key for sideload testing. Download the APK artifact named `CodyX-APK`. This debug-key signature is not suitable for Play Store publication.
 
 ## GitHub setup
 
